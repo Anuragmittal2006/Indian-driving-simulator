@@ -4,10 +4,9 @@ Game: Indian Driving Simulator (3D, Android). Engine: Godot 4.3 (GL Compatibilit
 Build: GitHub Actions `.github/workflows/build.yml` -> container `barichello/godot-ci:4.3`, debug-signed APK,
 published as a GitHub Release (`build-N`). Workflow also pushes its log to branch `ci-logs` (file `ci.log`).
 Note: workflow shell must be `bash` (container default `sh` breaks `pipefail`).
-
-## Phase 0 - DONE (build-3 is the first working APK)
-- Project skeleton, Android export preset, working APK pipeline.
-- main.gd: endless road, red box car, auto-forward, touch left/right half to steer, km/h label.
+Local checks (Claude's sandbox): Godot 4.3 binary from github.com/godotengine/godot releases works headless;
+`xvfb-run` + mesa gives real screenshots (`--rendering-driver opengl3`). GitHub job-log download is blocked in the sandbox,
+so read `ci.log` from branch `ci-logs` via the contents API.
 
 ## Working rules (from the user)
 - NEVER code all vehicle types at once. One vehicle type per phase.
@@ -15,15 +14,39 @@ Note: workflow shell must be `bash` (container default `sh` breaks `pipefail`).
   so a new chat can resume from here without redoing earlier work.
 - User describes real Indian traffic behaviour; it is recorded in TRAFFIC_BEHAVIOR.md (one section per vehicle type)
   and turned into parameters ("personality numbers") for that vehicle's AI.
+- User talks Hinglish; reply in Hinglish, short, mobile-friendly.
+
+## Code map (all procedural, no editor needed)
+- `main.gd` wires everything: world, player car, camera, HUD; SPOT cycles spawn points, RESET respawns.
+- `scripts/mesh_builder.gd` one-mesh vertex-colour quad/box collector (winding is auto-fixed from the normal).
+- `scripts/world.gd` the test map + sky/fog + `spots` + `zone_name(pos)`.
+- `scripts/player_car.gd` arcade bicycle-model car (accel/brake/reverse, speed-limited steering, body pitch/roll).
+- `scripts/chase_camera.gd` chase + driver view (CAM button). `scripts/hud.gd` multi-touch buttons, speedometer, FPS.
+- Car updates in `_process` (not physics) to stay smooth at 120 Hz.
+
+## Map conventions (important for traffic AI later)
+- Chauraha at origin, junction box 24x24 (J=12). Four straight arms, traffic keeps LEFT.
+- Arm coords: s = distance outward from centre, t = sideways (t>0 = right when looking outward).
+  Lane coming INTO the centre is t>0; going OUT is t<0. Helper `_p(dir, s, t, y)` converts to world.
+- North (-Z) 3000 m highway: 2 lanes x 3.5 m each way, 2 m raised median, 1.5 m shoulders, dashed lane lines.
+- East (+X) 1800 m narrow road 5 m wide (~1.5 lane), worn asphalt, NO markings.
+- South (+Z) 2500 m 2-lane road 7 m, dashed centre line, solid edge lines.
+- West (-X) 1200 m market road: 2-lane like south + raised footpaths (buildings NOT built yet).
+- Every arm has zebra + stop line at the junction (narrow road has none) and a dead-end turn-around pad + barrier at the far end.
+
+## Phase 0 - DONE (build-3): pipeline test.
+## Phase 1A - DONE (see latest release): player car + 4 roads + junction (no signals, no buildings yet).
+- Verified locally: 0-100 km/h ~10 s, brake 3.6 s from 134 km/h, steering limited at speed, screenshots OK.
+- Awaiting the user's feel-test on phone (controls, speed feel, camera).
 
 ## Roadmap
-- Phase 0.1: set `config/icon` in project.godot (build warns "No project icon").
-- Phase 1: player car controls (steer, accelerator, brake), camera, driving feel.
-- Phase 2a: generic traffic framework (spawning, lanes-less movement, personality params). No real vehicle types yet.
+- Phase 1B: red/yellow/green traffic lights at the chauraha (cycle + stop lines), market buildings/shops on the west road,
+  street lights, km posts, small polish from the user's feedback.
+- Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
 - Phase 2b: bikes. 2c: cars. 2d: autos / e-rickshaws. 2e: trucks / buses.
 - Phase 2f: pedestrians / cycles / carts. 2g: animals and obstacles (cows, dogs, speed breakers, potholes).
 - Phase 2h: horn, signals, junction behaviour, chaos tuning.
-- Phase 3: assets/environment. Phase 4: menus, missions, settings, FPS meter. Phase 5: polish + test ads.
+- Phase 3: assets/environment. Phase 4: menus, missions, settings (steering wheel / tilt option, 3D quality), FPS meter. Phase 5: polish + test ads.
 
 ## Status
-- Currently: waiting for user's traffic-behaviour descriptions (TRAFFIC_BEHAVIOR.md not started yet).
+- User has NOT yet described traffic behaviour (TRAFFIC_BEHAVIOR.md not started).
