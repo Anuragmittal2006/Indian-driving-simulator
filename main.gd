@@ -17,6 +17,7 @@ func _ready() -> void:
 	world = WorldScript.new()
 	add_child(world)
 	car = CarScript.new()
+	car.world = world
 	add_child(car)
 	cam = CamScript.new()
 	cam.far = 1800.0

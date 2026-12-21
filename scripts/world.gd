@@ -7,6 +7,7 @@ extends Node3D
 # (t > 0 = right-hand side when looking outward). The lane coming INTO the centre is t > 0.
 
 const MeshBuilder = preload("res://scripts/mesh_builder.gd")
+const SignalsScript = preload("res://scripts/signals.gd")
 
 const J := 12.0            # junction half size
 const MARK_Y := 0.03
@@ -20,9 +21,19 @@ const YELLOW := Color(0.95, 0.76, 0.12)
 const CONCRETE := Color(0.62, 0.62, 0.60)
 const PLANT := Color(0.20, 0.42, 0.18)
 const FOOTPATH := Color(0.58, 0.57, 0.54)
+const PALETTE := [
+	Color(0.93, 0.80, 0.45), Color(0.90, 0.55, 0.55), Color(0.55, 0.75, 0.85), Color(0.60, 0.80, 0.65),
+	Color(0.95, 0.65, 0.35), Color(0.85, 0.82, 0.72), Color(0.75, 0.60, 0.80), Color(0.88, 0.88, 0.85),
+]
+const SHOP_COLORS := [
+	Color(0.85, 0.15, 0.15), Color(0.15, 0.35, 0.75), Color(0.10, 0.55, 0.25),
+	Color(0.95, 0.55, 0.10), Color(0.95, 0.85, 0.20), Color(0.60, 0.15, 0.55),
+]
 
 var arms: Array = []
 var spots: Array = []
+var potholes: Array = []      # {x, z, r, d} in world coords (narrow road runs along +X)
+var lights = null
 
 
 func _init() -> void:
@@ -47,6 +58,19 @@ func _ready() -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = b.build()
 	add_child(mi)
+
+	var props = MeshBuilder.new()
+	_highway_props(props, _arm("north"))
+	_market_poles(props, _arm("west"))
+	_km_posts(props)
+	var pmi := MeshInstance3D.new()
+	pmi.mesh = props.build()
+	add_child(pmi)
+	_market_buildings(_arm("west"))
+
+	lights = SignalsScript.new()
+	add_child(lights)
+	lights.build(self)
 
 
 # ---------- helpers ----------
@@ -87,6 +111,20 @@ func _zebra(b, d: Vector3, s0: float, s1: float, t_from: float, t_to: float) -> 
 	while t + 0.5 <= t_to:
 		_strip(b, d, s0, s1, t, t + 0.5, MARK_Y, WHITE)
 		t += 1.0
+
+
+func _disc(b, cx: float, cz: float, r: float, y: float, col: Color) -> void:
+	var c := Vector3(cx, y, cz)
+	for i in 8:
+		var a0 := TAU * float(i) / 8.0
+		var a1 := TAU * float(i + 1) / 8.0
+		var p0 := Vector3(cx + cos(a0) * r, y, cz + sin(a0) * r)
+		var p1 := Vector3(cx + cos(a1) * r, y, cz + sin(a1) * r)
+		b.quad(c, p0, p1, c, Vector3.UP, col)
+
+
+func _wall(b, d: Vector3, s0: float, s1: float, t: float, y0: float, y1: float, col: Color, n: Vector3) -> void:
+	b.quad(_p(d, s0, t, y0), _p(d, s1, t, y0), _p(d, s1, t, y1), _p(d, s0, t, y1), n, col)
 
 
 func _end_cap(b, d: Vector3, s: float, half: float) -> void:
@@ -149,6 +187,19 @@ func _narrow(b, a: Dictionary) -> void:
 			var bl := rng.randf_range(1.5, 6.0)
 			_strip(b, d, s, s + bl, 2.5 * side - bite * side, 2.5 * side + 0.3 * side, 0.016, DIRT)
 		s += rng.randf_range(2.0, 7.0)
+	# a few potholes (visual patch here; the bump itself comes from surface_offset())
+	var ps := s0 + 45.0
+	while ps < s1 - 40.0:
+		var cluster := 1 + (1 if rng.randf() < 0.3 else 0) + (1 if rng.randf() < 0.1 else 0)
+		for k in cluster:
+			var pr := rng.randf_range(0.35, 0.8)
+			var pz := rng.randf_range(-1.9, 1.5)
+			var px := ps + rng.randf_range(0.0, 4.0)
+			var pd := rng.randf_range(0.07, 0.14)
+			potholes.append({"x": px, "z": pz, "r": pr, "d": pd})
+			_disc(b, px, pz, pr * 1.5, 0.020, Color(0.40, 0.37, 0.31))
+			_disc(b, px, pz, pr, 0.024, Color(0.03, 0.03, 0.04))
+		ps += rng.randf_range(25.0, 70.0)
 	_end_cap(b, d, s1, 6.0)
 
 
@@ -167,6 +218,149 @@ func _two_lane(b, a: Dictionary, market: bool) -> void:
 		for side in [-1.0, 1.0]:
 			_block(b, d, s0 + 14.0, s1 - 100.0, 3.5 * side, 6.5 * side, 0.0, 0.15, Color(0.45, 0.44, 0.42), FOOTPATH)
 	_end_cap(b, d, s1, 12.0)
+
+
+# ---------- props: street lights, poles, km posts ----------
+
+func _highway_props(b, a: Dictionary) -> void:
+	var d: Vector3 = a["dir"]
+	var s0 := J
+	var s1 := J + float(a["len"])
+	var pole_col := Color(0.55, 0.55, 0.58)
+	var lamp := Color(0.95, 0.93, 0.75)
+	var s := s0 + 60.0
+	while s < s1 - 80.0:
+		_block(b, d, s - 0.12, s + 0.12, -0.12, 0.12, 0.25, 9.0, pole_col, pole_col)
+		_block(b, d, s - 0.08, s + 0.08, 0.0, 3.2, 8.7, 8.85, pole_col, pole_col)
+		_block(b, d, s - 0.08, s + 0.08, -3.2, 0.0, 8.7, 8.85, pole_col, pole_col)
+		_block(b, d, s - 0.25, s + 0.25, 2.8, 3.4, 8.45, 8.7, lamp, lamp)
+		_block(b, d, s - 0.25, s + 0.25, -3.4, -2.8, 8.45, 8.7, lamp, lamp)
+		s += 60.0
+
+
+func _market_poles(b, a: Dictionary) -> void:
+	var d: Vector3 = a["dir"]
+	var col := Color(0.42, 0.42, 0.44)
+	var s := J + 30.0
+	while s < J + 1060.0:
+		for side in [-1.0, 1.0]:
+			var t: float = 4.2 * side
+			_block(b, d, s - 0.11, s + 0.11, t - 0.11, t + 0.11, 0.0, 7.5, col, col)
+			_block(b, d, s - 0.06, s + 0.06, t - 0.9, t + 0.9, 7.2, 7.35, col, col)
+		s += 35.0
+
+
+func _km_posts(b) -> void:
+	for a in arms:
+		var d: Vector3 = a["dir"]
+		var n := int(float(a["len"]) / 500.0)
+		var t := float(a["half"]) + 1.2
+		if a["id"] == "west":
+			t = 8.0
+		for k in range(1, n + 1):
+			var s := J + 500.0 * float(k)
+			_block(b, d, s - 0.1, s + 0.1, t - 0.25, t + 0.25, 0.0, 1.2, Color(0.95, 0.95, 0.92), Color(0.8, 0.1, 0.1))
+			var lb := Label3D.new()
+			lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			lb.text = "%.1f km" % (0.5 * float(k))
+			lb.font_size = 96
+			lb.pixel_size = 0.012
+			lb.outline_size = 14
+			lb.position = _p(d, s, t, 2.2)
+			add_child(lb)
+
+
+# ---------- market buildings ----------
+
+func _market_buildings(a: Dictionary) -> void:
+	var d: Vector3 = a["dir"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 21
+	var s_start := J + 16.0
+	var s_end := J + 1060.0
+	var chunk_len := 120.0
+	var chunks := {}
+	for side in [-1.0, 1.0]:
+		var s := s_start
+		while s < s_end:
+			var w := rng.randf_range(5.0, 11.0)
+			var ci := int((s - s_start) / chunk_len)
+			if not chunks.has(ci):
+				chunks[ci] = MeshBuilder.new()
+			_building(chunks[ci], d, side, s, w, rng)
+			var roll := rng.randf()
+			if roll < 0.7:
+				s += w
+			elif roll < 0.92:
+				s += w + rng.randf_range(0.8, 2.5)
+			else:
+				s += w + rng.randf_range(3.0, 4.5)
+	for ci in chunks:
+		var mi := MeshInstance3D.new()
+		mi.mesh = chunks[ci].build()
+		add_child(mi)
+
+
+func _building(b, d: Vector3, side: float, s: float, w: float, rng: RandomNumberGenerator) -> void:
+	var front := 7.0
+	var depth := rng.randf_range(10.0, 14.0)
+	var floors := 2 + int(rng.randf() * 3.99)
+	var h := 3.8 + float(floors - 1) * 3.2
+	var base: Color = PALETTE[rng.randi() % PALETTE.size()]
+	var shade := rng.randf_range(0.85, 1.0)
+	var wall := Color(base.r * shade, base.g * shade, base.b * shade)
+	var ft := side * front
+	var toward := -side * Vector3(-d.z, 0.0, d.x)
+	_block(b, d, s, s + w, ft, side * (front + depth), 0.0, h, wall, Color(0.45, 0.43, 0.40))
+	# shop opening: dark open shop or grey shutter
+	if rng.randf() < 0.55:
+		_wall(b, d, s + 0.5, s + w - 0.5, ft - side * 0.03, 0.0, 2.6, Color(0.09, 0.08, 0.08), toward)
+	else:
+		_wall(b, d, s + 0.5, s + w - 0.5, ft - side * 0.03, 0.0, 2.6, Color(0.50, 0.52, 0.55), toward)
+	# awning over the footpath and signboard
+	var shop_col: Color = SHOP_COLORS[rng.randi() % SHOP_COLORS.size()]
+	_block(b, d, s + 0.3, s + w - 0.3, side * (front - 1.4), ft, 2.7, 2.85, shop_col, shop_col)
+	var sign_col: Color = SHOP_COLORS[rng.randi() % SHOP_COLORS.size()]
+	_block(b, d, s + 0.5, s + w - 0.5, side * (front - 0.15), ft, 3.0, 3.7, sign_col, sign_col)
+	# upper floors: windows, some balconies
+	for f in range(1, floors):
+		var y_floor := 3.8 + float(f - 1) * 3.2
+		var nwin := maxi(1, int(w / 2.6))
+		var spacing := w / float(nwin)
+		for k in nwin:
+			var ws := s + spacing * (float(k) + 0.5) - 0.5
+			_wall(b, d, ws, ws + 1.0, ft - side * 0.03, y_floor + 0.8, y_floor + 2.1, Color(0.13, 0.18, 0.27), toward)
+		if rng.randf() < 0.3:
+			_block(b, d, s + 0.4, s + w - 0.4, side * (front - 0.8), ft, y_floor, y_floor + 0.12, CONCRETE, CONCRETE)
+	# water tank on some roofs, hoarding on a few
+	if rng.randf() < 0.5:
+		_block(b, d, s + 1.0, s + 2.4, side * (front + 2.0), side * (front + 3.4), h, h + 1.1, Color(0.10, 0.10, 0.12), Color(0.10, 0.10, 0.12))
+	if rng.randf() < 0.15:
+		var hc: Color = SHOP_COLORS[rng.randi() % SHOP_COLORS.size()]
+		_block(b, d, s + 0.5, s + w - 0.5, side * (front + 0.4), side * (front + 0.6), h, h + 2.6, hc, hc)
+
+
+# ---------- rough narrow road ----------
+
+# Height of the road surface under a world point (0 = flat). Only the narrow east road is rough:
+# gentle undulation + a few potholes (negative values). Used by the player car's suspension.
+func surface_offset(p: Vector3) -> float:
+	if p.x < J or p.x > J + 1800.0 or absf(p.z) > 3.2:
+		return 0.0
+	var fade := clampf((p.x - J) / 25.0, 0.0, 1.0)
+	var h := 0.018 * sin(p.x * 0.9 + p.z * 0.4) + 0.010 * sin(p.x * 2.1 - p.z * 0.9 + 1.3) + 0.006 * sin(p.x * 4.3 + p.z * 1.7)
+	h *= fade
+	for ph in potholes:
+		var r: float = ph["r"]
+		var dx: float = p.x - float(ph["x"])
+		if absf(dx) > r:
+			continue
+		var dz: float = p.z - float(ph["z"])
+		var dist := sqrt(dx * dx + dz * dz)
+		if dist < r:
+			var k := dist / r
+			h -= float(ph["d"]) * (1.0 - k * k)
+	return h
 
 
 # ---------- sky, light, fog ----------

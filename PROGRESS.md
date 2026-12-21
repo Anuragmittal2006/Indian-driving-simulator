@@ -23,6 +23,7 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - `scripts/mesh_builder.gd` one-mesh vertex-colour quad/box collector (winding is auto-fixed from the normal).
 - `scripts/world.gd` the test map + sky/fog + `spots` + `zone_name(pos)`.
 - `scripts/player_car.gd` arcade bicycle-model car (accel/brake/reverse, speed-limited steering, body pitch/roll).
+- `scripts/signals.gd` traffic lights (38 s cycle, countdown labels). API: `world.lights.state_for_arm(id)` (0 red,1 yellow,2 green), `remaining_for_arm(id)`.
 - `scripts/chase_camera.gd` chase + driver view (CAM button). `scripts/hud.gd` multi-touch buttons, speedometer, FPS.
 - Car updates in `_process` (not physics) to stay smooth at 120 Hz.
 
@@ -33,7 +34,7 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - North (-Z) 3000 m highway: 2 lanes x 3.5 m each way, 2 m raised median, 1.5 m shoulders, dashed lane lines.
 - East (+X) 1800 m narrow road 5 m wide (~1.5 lane), worn asphalt, NO markings.
 - South (+Z) 2500 m 2-lane road 7 m, dashed centre line, solid edge lines.
-- West (-X) 1200 m market road: 2-lane like south + raised footpaths (buildings NOT built yet).
+- West (-X) 1200 m market road: 2-lane like south + raised footpaths + ~200 shop buildings both sides (2-5 floors, awnings, signboards, windows), electric poles. Buildings start at s=J+16 and run 1044 m.
 - Every arm has zebra + stop line at the junction (narrow road has none) and a dead-end turn-around pad + barrier at the far end.
 
 ## Phase 0 - DONE (build-3): pipeline test.
@@ -41,9 +42,14 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Verified locally: 0-100 km/h ~10 s, brake 3.6 s from 134 km/h, steering limited at speed, screenshots OK.
 - Awaiting the user's feel-test on phone (controls, speed feel, camera).
 
+## Phase 1B - DONE (see latest release)
+- Traffic lights at all 4 approaches (+ second head on highway median), countdown numbers; clock starts so NS is red / EW green.
+- Market buildings, electric poles, highway street lights, km posts (every 500 m on each arm).
+- Narrow road: ~47 potholes + gentle undulation. `world.surface_offset(pos)` gives surface height; player car samples 4 wheels
+  and runs a spring-damper (body bounce/pitch/roll), small speed loss + tiny yaw kick when a wheel drops into a pothole.
+- Lights are NOT enforced on the player; traffic AI (Phase 2) must obey them.
+
 ## Roadmap
-- Phase 1B: red/yellow/green traffic lights at the chauraha (cycle + stop lines), market buildings/shops on the west road,
-  street lights, km posts, small polish from the user's feedback.
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
 - Phase 2b: bikes. 2c: cars. 2d: autos / e-rickshaws. 2e: trucks / buses.
 - Phase 2f: pedestrians / cycles / carts. 2g: animals and obstacles (cows, dogs, speed breakers, potholes).

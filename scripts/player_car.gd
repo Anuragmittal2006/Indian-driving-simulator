@@ -26,6 +26,18 @@ var accel_now := 0.0
 var yaw_rate := 0.0
 var _hold := 0.0
 
+var world = null               # set by main.gd; provides surface_offset(pos) for potholes
+var _y := 0.0                  # suspension bounce state (height, pothole pitch, pothole roll)
+var _vy := 0.0
+var _gp := 0.0
+var _gpv := 0.0
+var _gr := 0.0
+var _grv := 0.0
+var _acc_pitch := 0.0
+var _acc_roll := 0.0
+var _wheel_h := [0.0, 0.0, 0.0, 0.0]
+const WHEEL_POS := [Vector3(-0.8, 0.0, -1.25), Vector3(0.8, 0.0, -1.25), Vector3(-0.8, 0.0, 1.25), Vector3(0.8, 0.0, 1.25)]
+
 var body: Node3D
 var cabin_group: Node3D
 var front_pivots: Array = []
@@ -43,8 +55,18 @@ func reset_motion() -> void:
 	accel_now = 0.0
 	yaw_rate = 0.0
 	_hold = 0.0
+	_y = 0.0
+	_vy = 0.0
+	_gp = 0.0
+	_gpv = 0.0
+	_gr = 0.0
+	_grv = 0.0
+	_acc_pitch = 0.0
+	_acc_roll = 0.0
+	_wheel_h = [0.0, 0.0, 0.0, 0.0]
 	if body:
 		body.rotation = Vector3.ZERO
+		body.position = Vector3.ZERO
 
 
 func set_driver_view(on: bool) -> void:
@@ -53,7 +75,12 @@ func set_driver_view(on: bool) -> void:
 
 
 func driver_view_transform() -> Transform3D:
-	return global_transform * Transform3D(Basis(), Vector3(0.4, 1.2, -0.1))
+	var by := 0.0
+	var bx := 0.0
+	if body:
+		by = body.position.y
+		bx = body.rotation.x * 0.7
+	return global_transform * Transform3D(Basis(Vector3.RIGHT, bx), Vector3(0.4, 1.2 + by, -0.1))
 
 
 func _process(delta: float) -> void:
@@ -100,6 +127,41 @@ func _step(dt: float) -> void:
 
 	accel_now = a
 	speed = v
+	_sample_ground(dt)
+
+
+func _sample_ground(dt: float) -> void:
+	if world == null:
+		return
+	var prev := _wheel_h.duplicate()
+	for i in 4:
+		var wp: Vector3 = global_transform * WHEEL_POS[i]
+		var h: float = world.surface_offset(wp)
+		_wheel_h[i] = h
+		if h < -0.05 and float(prev[i]) >= -0.05:
+			_pothole_hit(-h)
+	var gf := (float(_wheel_h[0]) + float(_wheel_h[1])) * 0.5
+	var gb := (float(_wheel_h[2]) + float(_wheel_h[3])) * 0.5
+	var gl := (float(_wheel_h[0]) + float(_wheel_h[2])) * 0.5
+	var gr := (float(_wheel_h[1]) + float(_wheel_h[3])) * 0.5
+	var t_y := (gf + gb) * 0.5 * 0.9
+	var t_p := atan((gf - gb) / WHEELBASE) * 0.9
+	var t_r := atan((gr - gl) / 1.6) * 0.9
+	_vy += (150.0 * (t_y - _y) - 10.0 * _vy) * dt
+	_y += _vy * dt
+	_gpv += (150.0 * (t_p - _gp) - 10.0 * _gpv) * dt
+	_gp += _gpv * dt
+	_grv += (150.0 * (t_r - _gr) - 10.0 * _grv) * dt
+	_gr += _grv * dt
+
+
+func _pothole_hit(depth: float) -> void:
+	var sev := clampf(depth / 0.12, 0.3, 1.2)
+	var vabs := absf(speed)
+	if vabs > 2.0:
+		speed -= signf(speed) * minf(vabs * 0.05, 1.5) * sev
+		rotation.y += randf_range(-1.0, 1.0) * 0.015 * sev * clampf(vabs / 15.0, 0.0, 1.5)
+	_vy -= 0.6 * sev * clampf(vabs / 10.0, 0.3, 1.5)
 
 
 func _update_visuals(dt: float) -> void:
@@ -108,8 +170,11 @@ func _update_visuals(dt: float) -> void:
 	var k := minf(1.0, 6.0 * dt)
 	var pitch_t := clampf(accel_now * 0.006, -0.06, 0.05)
 	var roll_t := clampf(-yaw_rate * speed * 0.004, -0.07, 0.07)
-	body.rotation.x = lerpf(body.rotation.x, pitch_t, k)
-	body.rotation.z = lerpf(body.rotation.z, roll_t, k)
+	_acc_pitch = lerpf(_acc_pitch, pitch_t, k)
+	_acc_roll = lerpf(_acc_roll, roll_t, k)
+	body.rotation.x = _acc_pitch + _gp
+	body.rotation.z = _acc_roll + _gr
+	body.position.y = _y
 	for p in front_pivots:
 		p.rotation.y = -steer_angle
 	tail_mat.emission_energy_multiplier = 3.5 if brake > 0.01 else 0.7
