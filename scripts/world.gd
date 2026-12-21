@@ -25,6 +25,12 @@ const PALETTE := [
 	Color(0.93, 0.80, 0.45), Color(0.90, 0.55, 0.55), Color(0.55, 0.75, 0.85), Color(0.60, 0.80, 0.65),
 	Color(0.95, 0.65, 0.35), Color(0.85, 0.82, 0.72), Color(0.75, 0.60, 0.80), Color(0.88, 0.88, 0.85),
 ]
+const SKIN := [Color(0.86, 0.66, 0.50), Color(0.72, 0.52, 0.36), Color(0.58, 0.40, 0.28)]
+const SHIRTS := [
+	Color(0.90, 0.20, 0.20), Color(0.20, 0.40, 0.85), Color(0.95, 0.85, 0.25), Color(0.25, 0.65, 0.35), Color(0.95, 0.95, 0.92),
+	Color(0.90, 0.50, 0.15), Color(0.60, 0.25, 0.70), Color(0.20, 0.20, 0.25), Color(0.85, 0.45, 0.60),
+]
+const PANTS := [Color(0.12, 0.12, 0.20), Color(0.25, 0.22, 0.18), Color(0.30, 0.30, 0.35), Color(0.15, 0.20, 0.35), Color(0.90, 0.90, 0.88)]
 const SHOP_COLORS := [
 	Color(0.85, 0.15, 0.15), Color(0.15, 0.35, 0.75), Color(0.10, 0.55, 0.25),
 	Color(0.95, 0.55, 0.10), Color(0.95, 0.85, 0.20), Color(0.60, 0.15, 0.55),
@@ -34,6 +40,7 @@ var arms: Array = []
 var spots: Array = []
 var potholes: Array = []      # {x, z, r, d} in world coords (narrow road runs along +X)
 var lights = null
+var stalls: Array = []        # thele positions {s, t, side} on the market road (for pedestrian AI later)
 
 
 func _init() -> void:
@@ -295,6 +302,7 @@ func _market_buildings(a: Dictionary) -> void:
 				s += w + rng.randf_range(0.8, 2.5)
 			else:
 				s += w + rng.randf_range(3.0, 4.5)
+	_market_stalls(chunks, d, s_start, chunk_len)
 	for ci in chunks:
 		var mi := MeshInstance3D.new()
 		mi.mesh = chunks[ci].build()
@@ -338,6 +346,99 @@ func _building(b, d: Vector3, side: float, s: float, w: float, rng: RandomNumber
 	if rng.randf() < 0.15:
 		var hc: Color = SHOP_COLORS[rng.randi() % SHOP_COLORS.size()]
 		_block(b, d, s + 0.5, s + w - 0.5, side * (front + 0.4), side * (front + 0.6), h, h + 2.6, hc, hc)
+
+
+# ---------- thele (handcarts) and crowds on the market footpaths ----------
+
+func _market_stalls(chunks: Dictionary, d: Vector3, s_start: float, chunk_len: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 55
+	for side in [-1.0, 1.0]:
+		var s := J + 34.0 + rng.randf_range(0.0, 6.0)
+		while s < J + 1040.0:
+			var ss := s
+			var pole_gap := fmod(ss - (J + 30.0), 35.0)
+			if pole_gap < 1.4 or pole_gap > 33.6:
+				ss += 2.2
+			var ci := int((ss - s_start) / chunk_len)
+			if not chunks.has(ci):
+				chunks[ci] = MeshBuilder.new()
+			var b = chunks[ci]
+			var tc: float = 5.3 * side
+			_thela(b, d, ss, tc, 0.15, rng)
+			stalls.append({"s": ss, "t": tc, "side": side})
+			var n := 4 + int(rng.randf() * 6.0)
+			for i in n:
+				var r := rng.randf()
+				var px := ss + rng.randf_range(-1.6, 1.6)
+				var pt: float
+				var py := 0.15
+				if r < 0.45:
+					pt = side * rng.randf_range(3.7, 4.5)          # customers in front of the stall
+				elif r < 0.70:
+					pt = side * rng.randf_range(2.7, 3.4)          # spilling onto the road edge
+					py = 0.0
+				elif r < 0.85:
+					pt = side * rng.randf_range(6.0, 6.3)          # vendor / helper behind
+				else:
+					pt = side * rng.randf_range(4.6, 6.2)          # beside the cart
+					px = ss + (rng.randf_range(1.5, 2.6) if rng.randf() < 0.5 else -rng.randf_range(1.5, 2.6))
+				_person(b, d, px, pt, py, rng)
+			s += rng.randf_range(7.0, 18.0)
+
+
+func _person(b, d: Vector3, s: float, t: float, y: float, rng: RandomNumberGenerator) -> void:
+	var hgt := rng.randf_range(1.55, 1.82)
+	var skin: Color = SKIN[rng.randi() % SKIN.size()]
+	var top: Color = SHIRTS[rng.randi() % SHIRTS.size()]
+	var hh := 0.23
+	var leg_h := hgt * 0.5
+	var torso_top := hgt - hh
+	if rng.randf() < 0.25:
+		_block(b, d, s - 0.22, s + 0.22, t - 0.17, t + 0.17, y + 0.08, y + torso_top, top, top)
+	else:
+		var pants: Color = PANTS[rng.randi() % PANTS.size()]
+		_block(b, d, s - 0.17, s + 0.17, t - 0.12, t + 0.12, y, y + leg_h, pants, pants)
+		_block(b, d, s - 0.21, s + 0.21, t - 0.15, t + 0.15, y + leg_h, y + torso_top, top, top)
+	_block(b, d, s - 0.11, s + 0.11, t - 0.11, t + 0.11, y + torso_top, y + hgt, skin, Color(0.10, 0.08, 0.06))
+
+
+func _thela(b, d: Vector3, s: float, tc: float, y: float, rng: RandomNumberGenerator) -> void:
+	var wood := Color(0.42, 0.28, 0.14)
+	var dark := Color(0.08, 0.08, 0.09)
+	_block(b, d, s - 0.9, s + 0.9, tc - 0.55, tc + 0.55, y + 0.55, y + 0.68, wood, wood)
+	for sd in [-1.0, 1.0]:
+		var wt: float = tc + sd * 0.58
+		_block(b, d, s - 0.28, s + 0.28, wt - 0.05, wt + 0.05, y, y + 0.56, dark, dark)
+	_block(b, d, s + 0.9, s + 1.9, tc - 0.45, tc - 0.38, y + 0.62, y + 0.70, wood, wood)
+	_block(b, d, s + 0.9, s + 1.9, tc + 0.38, tc + 0.45, y + 0.62, y + 0.70, wood, wood)
+	var kind := rng.randi() % 5
+	var gc := [Color(0.85, 0.12, 0.10), Color(0.95, 0.80, 0.15), Color(0.30, 0.65, 0.20), Color(0.95, 0.50, 0.10), Color(0.55, 0.15, 0.55)]
+	if kind == 0 or kind == 1:
+		# fruit / vegetable piles
+		for i in 3:
+			var c1: Color = gc[rng.randi() % gc.size()]
+			_block(b, d, s - 0.85 + 0.6 * float(i), s - 0.35 + 0.6 * float(i), tc - 0.45, tc + 0.45, y + 0.68, y + 0.92 + rng.randf() * 0.15, c1, c1)
+	elif kind == 2:
+		# food cart: glass cabinet, gas cylinder, steel pot
+		_block(b, d, s - 0.8, s + 0.2, tc - 0.45, tc + 0.45, y + 0.68, y + 1.45, Color(0.80, 0.90, 0.95), Color(0.85, 0.95, 1.0))
+		_block(b, d, s + 0.35, s + 0.65, tc - 0.15, tc + 0.15, y + 0.68, y + 1.15, Color(0.85, 0.15, 0.12), Color(0.85, 0.15, 0.12))
+		_block(b, d, s + 0.1, s + 0.55, tc + 0.1, tc + 0.45, y + 0.68, y + 0.95, Color(0.7, 0.7, 0.72), Color(0.7, 0.7, 0.72))
+	elif kind == 3:
+		# clothes cart: colourful hanging pieces
+		for i in 4:
+			var c2: Color = gc[rng.randi() % gc.size()]
+			_block(b, d, s - 0.85 + 0.45 * float(i), s - 0.5 + 0.45 * float(i), tc - 0.3, tc - 0.25, y + 0.95, y + 1.9, c2, c2)
+		_block(b, d, s - 0.9, s + 0.9, tc - 0.32, tc - 0.22, y + 1.9, y + 1.95, Color(0.3, 0.3, 0.3), Color(0.3, 0.3, 0.3))
+	else:
+		# tea / snack cart: kettle, stove, small items
+		_block(b, d, s - 0.4, s + 0.1, tc - 0.25, tc + 0.25, y + 0.68, y + 1.05, Color(0.75, 0.75, 0.78), Color(0.8, 0.8, 0.82))
+		_block(b, d, s + 0.3, s + 0.8, tc - 0.3, tc + 0.3, y + 0.68, y + 0.88, Color(0.2, 0.2, 0.22), Color(0.2, 0.2, 0.22))
+		_block(b, d, s - 0.85, s - 0.55, tc - 0.3, tc + 0.3, y + 0.68, y + 1.0, Color(0.9, 0.85, 0.7), Color(0.9, 0.85, 0.7))
+	if rng.randf() < 0.65:
+		var uc: Color = SHOP_COLORS[rng.randi() % SHOP_COLORS.size()]
+		_block(b, d, s - 0.04, s + 0.04, tc - 0.04, tc + 0.04, y + 0.68, y + 2.2, Color(0.30, 0.30, 0.30), Color(0.30, 0.30, 0.30))
+		_block(b, d, s - 1.2, s + 1.2, tc - 1.15, tc + 1.15, y + 2.2, y + 2.28, uc, uc)
 
 
 # ---------- rough narrow road ----------

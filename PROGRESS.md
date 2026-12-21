@@ -49,10 +49,17 @@ so read `ci.log` from branch `ci-logs` via the contents API.
   and runs a spring-damper (body bounce/pitch/roll), small speed loss + tiny yaw kick when a wheel drops into a pothole.
 - Lights are NOT enforced on the player; traffic AI (Phase 2) must obey them.
 
+## Phase 1C - DONE (see latest release): thele + crowds on market footpaths
+- ~160 thele (fruit/veg, food cart, clothes, tea; many with umbrellas) on both footpaths, 4-9 static people around each
+  (some spill onto the road edge). World keeps `world.stalls` (s, t, side) for pedestrian AI. Static for now, no collision yet.
+
 ## Roadmap
+- Phase 1D: WALKING pedestrians (simple walk animation) on the market road: singles/pairs, and groups of 3-4 that take >=25% of a lane.
+- Phase 1E: crossing behaviour (about 1 in 10 side walkers crosses, near-miss timing, accident if player doesn't brake) + collision/accident reaction.
+  Full spec: TRAFFIC_BEHAVIOR.md. (Old plan called these Phase 2f; they are done earlier at the user's request.)
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
 - Phase 2b: bikes. 2c: cars. 2d: autos / e-rickshaws. 2e: trucks / buses.
-- Phase 2f: pedestrians / cycles / carts. 2g: animals and obstacles (cows, dogs, speed breakers, potholes).
+- Phase 2f: cycles / carts (pedestrians moved to 1D/1E). 2g: animals and obstacles (cows, dogs, speed breakers, potholes).
 - Phase 2h: horn, signals, junction behaviour, chaos tuning.
 - Phase 3: assets/environment. Phase 4: menus, missions, settings (steering wheel / tilt option, 3D quality), FPS meter. Phase 5: polish + test ads.
 
