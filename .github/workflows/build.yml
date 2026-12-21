@@ -34,9 +34,9 @@ jobs:
             cp -r "$TPL_SRC" ~/.local/share/godot/export_templates/"$(basename "$TPL_SRC")"
             SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}"
             JAVA_DIR="${JAVA_HOME:-$(dirname "$(dirname "$(readlink -f "$(command -v java)")")")}"
-            keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android \
-              -keystore ~/debug.keystore -storepass android \
-              -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+            cp "$GITHUB_WORKSPACE/debug.keystore" ~/debug.keystore
+            sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
+            grep -n "version/code" export_presets.cfg
             printf '%s\n' '[gd_resource type="EditorSettings" format=3]' '' '[resource]' \
               "export/android/android_sdk_path = \"$SDK\"" \
               "export/android/java_sdk_path = \"$JAVA_DIR\"" \

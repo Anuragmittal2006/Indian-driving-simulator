@@ -3,6 +3,8 @@
 Game: Indian Driving Simulator (3D, Android). Engine: Godot 4.3 (GL Compatibility), arm64 only.
 Build: GitHub Actions `.github/workflows/build.yml` -> container `barichello/godot-ci:4.3`, debug-signed APK,
 published as a GitHub Release (`build-N`). Workflow also pushes its log to branch `ci-logs` (file `ci.log`).
+APK signing: permanent `debug.keystore` is committed (debug-only key, alias androiddebugkey / pass android) so every build
+installs OVER the previous one; version code = workflow run number. (build-3/build-4 used random keys: uninstall them once.)
 Note: workflow shell must be `bash` (container default `sh` breaks `pipefail`).
 Local checks (Claude's sandbox): Godot 4.3 binary from github.com/godotengine/godot releases works headless;
 `xvfb-run` + mesa gives real screenshots (`--rendering-driver opengl3`). GitHub job-log download is blocked in the sandbox,
