@@ -128,15 +128,17 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 	if _free.size() < n:
 		return {}
 	var side := -1.0 if _rng.randf() < 0.5 else 1.0
-	var t := side * _rng.randf_range(1.9, 3.0)
-	if n >= 3:
-		t = side * _rng.randf_range(2.0, 2.3)
+	# most people hug the road edge in single file (~10-15% of a lane); ~20% of singles/pairs walk inside the lane
+	var t := side * _rng.randf_range(3.05, 3.3)
+	if n <= 2 and _rng.randf() < 0.2:
+		t = side * _rng.randf_range(1.9, 2.5)
 	if not is_nan(t_force):
 		t = t_force
 	var e := {
 		"s": s, "t": t, "dir": 1.0 if _rng.randf() < 0.5 else -1.0, "speed": _rng.randf_range(1.0, 1.5),
 		"members": [], "crosser": force_cross or _rng.randf() < CROSS_CHANCE, "state": "walk",
 		"armed": false, "w": 1.4, "t_dest": 0.0, "cross_dir": 0.0, "trigger_v": 0.0, "hit": false, "frozen": 0.0,
+		"react": 0, "react_delay": 0.0, "react_target": 0.0, "look": 0.0,
 	}
 	for k in n:
 		var pi: int = _free.pop_back()
@@ -146,9 +148,10 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 		p["ent"] = e
 		p["h"] = _rng.randf_range(1.55, 1.82)
 		p["phase"] = _rng.randf() * TAU
-		p["ofs_s"] = _rng.randf_range(-0.25, 0.25)
+		p["ofs_s"] = (float(k) - (n - 1) * 0.5) * 0.85 + _rng.randf_range(-0.12, 0.12)
+		p["ofs_t"] = _rng.randf_range(-0.07, 0.07)
 		p["cur_s"] = p["ofs_s"]
-		p["cur_t"] = (float(k) - (n - 1) * 0.5) * 0.58
+		p["cur_t"] = p["ofs_t"]
 		p["tgt_s"] = p["cur_s"]
 		p["tgt_t"] = p["cur_t"]
 		p["state"] = 0
@@ -170,6 +173,30 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 		e["members"].append(pi)
 	_ents.append(e)
 	return e
+
+
+# ---------- horn: people in the car's way step aside, lazily and arrogantly ----------
+
+func on_horn() -> void:
+	if car == null or not _populated:
+		return
+	var inv: Transform3D = car.transform.affine_inverse()
+	var ct: float = car.position.dot(_right)
+	for e in _ents:
+		if e["state"] != "walk" or e["hit"] or int(e["react"]) != 0:
+			continue
+		var wp: Vector3 = _d * float(e["s"]) + _right * float(e["t"])
+		var lp: Vector3 = inv * wp
+		if lp.z > -1.5 or lp.z < -45.0 or absf(lp.x) > 3.4:
+			continue
+		var side := signf(float(e["t"]))
+		if side == 0.0:
+			side = 1.0
+		if (float(e["t"]) - ct) * side <= 0.0:
+			continue          # never walk across the car's path
+		e["react"] = 1
+		e["react_delay"] = _rng.randf_range(0.35, 1.0)
+		e["react_target"] = side * _rng.randf_range(3.15, 3.3)
 
 
 # ---------- test helpers ----------
@@ -252,7 +279,19 @@ func _update_entity(e: Dictionary, dt: float, cs: float, ct: float, vs: float, v
 		e["frozen"] = float(e["frozen"]) - dt
 		return
 	if e["state"] == "walk":
-		e["s"] = float(e["s"]) + float(e["dir"]) * float(e["speed"]) * dt
+		var spd_mul := 1.0
+		if int(e["react"]) == 1:            # honked at: wait a moment (arrogantly), then drift to the edge
+			spd_mul = 0.35
+			e["react_delay"] = float(e["react_delay"]) - dt
+			if float(e["react_delay"]) <= 0.0:
+				e["react"] = 2
+				e["look"] = 1.8
+		elif int(e["react"]) == 2:
+			spd_mul = 0.35
+			e["t"] = move_toward(float(e["t"]), float(e["react_target"]), 0.9 * dt)
+			if absf(float(e["t"]) - float(e["react_target"])) < 0.01:
+				e["react"] = 3
+		e["s"] = float(e["s"]) + float(e["dir"]) * float(e["speed"]) * spd_mul * dt
 		if e["crosser"]:
 			var ds: float = float(e["s"]) - cs
 			if vsa > 1.5 and ds * vs > 0.0 and absf(ds) < 140.0:
@@ -291,6 +330,9 @@ func _update_persons(dt: float, cp: Vector3) -> void:
 		var crossing: bool = e["state"] == "cross"
 		var n: int = e["members"].size()
 		var frozen: bool = float(e["frozen"]) > 0.0
+		var looking: bool = float(e["look"]) > 0.0
+		if looking:
+			e["look"] = float(e["look"]) - dt
 		for k in n:
 			var pi: int = e["members"][k]
 			var p: Dictionary = _persons[pi]
@@ -301,13 +343,17 @@ func _update_persons(dt: float, cp: Vector3) -> void:
 				p["tgt_t"] = 0.0
 			else:
 				p["tgt_s"] = p["ofs_s"]
-				p["tgt_t"] = (float(k) - (n - 1) * 0.5) * 0.58
+				p["tgt_t"] = p["ofs_t"]
 			var f := minf(1.0, 4.0 * dt)
 			p["cur_s"] = lerpf(float(p["cur_s"]), float(p["tgt_s"]), f)
 			p["cur_t"] = lerpf(float(p["cur_t"]), float(p["tgt_t"]), f)
 			var pos: Vector3 = _d * (float(e["s"]) + float(p["cur_s"])) + _right * (float(e["t"]) + float(p["cur_t"]))
 			p["pos"] = pos
 			var face: Vector3 = (_right * float(e["cross_dir"])) if crossing else (_d * float(e["dir"]))
+			if looking:
+				var to_car := Vector3(cp.x - pos.x, 0.0, cp.z - pos.z)
+				if to_car.length() > 0.5:
+					face = to_car.normalized()
 			p["yaw"] = atan2(-face.x, -face.z)
 			p["moving"] = 0.0 if frozen else 1.0
 			var sp: float = float(e["w"]) if crossing else float(e["speed"])

@@ -13,7 +13,24 @@ Implement ONE type per phase (user's rule).
   Timing of the crossing: the oncoming car should miss them by only **a few feet** if the player does nothing special -
   not super safe, not extremely close. If the player brakes: safe. If the player does NOT brake: **accident guaranteed**.
 
-## Bikes / cars / 3-wheelers / trucks / buses / cycles / animals
+## Bikes (told by the user after build-8; to be implemented in Phase 2a framework + 2b)
+- Bikes just **speed up**: wherever they see a gap they **squeeze in at FULL speed**, even if there is no room ahead of the car in front;
+  if needed they end up waiting/standing in the other lane, but they still push in.
+- If there is even a small gap through which a bike *can* pass, it goes for it at full speed.
+- They must **never actually crash**: a bike stops just before an accident happens (it brakes at the last moment).
+- **Overtaking**: the bike blows a **continuous horn the whole time it is overtaking**, so the vehicle being overtaken knows; horn stops when the overtake is finished.
+- Overtaking happens from **BOTH sides**. Traffic keeps left, so the "proper" overtake is from the right, but bikers (especially) also overtake on the
+  LEFT whenever there is space on a car's left. Horn is always blown.
+
+## Pedestrian tuning after build-8 (user feedback)
+- Walkers must NOT block the road too much: people on one side should cover only ~**10-15% of a lane** (walk in single file hugging the road edge),
+  so a car can still use that lane and just steers slightly into the other lane to pass.
+- Some walk in the lane; when the player **honks**, they step aside slowly and "arrogantly" (late, lazy, looking back at the car).
+
+## Sound (user wants atmosphere)
+- Market crowd / vendors / distant honks ambience, car engine, horn.
+
+## Cars / 3-wheelers / trucks / buses / cycles / animals
 - (not told yet - ask the user one vehicle type at a time, when its phase starts)
 
 ### Implemented (Phase 1D + 1E, `scripts/pedestrians.gd`)

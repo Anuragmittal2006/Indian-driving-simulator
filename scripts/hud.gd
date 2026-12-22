@@ -5,12 +5,13 @@ signal reset_pressed
 signal spot_pressed
 signal camera_pressed
 
-const CONTROL_BTNS := ["left", "right", "gas", "brake"]
+const CONTROL_BTNS := ["left", "right", "gas", "brake", "horn"]
 const TAP_BTNS := ["cam", "spot", "reset"]
 
 var throttle := 0.0
 var brake := 0.0
 var steer_axis := 0.0
+var horn := false
 var speed_kmh := 0.0
 var gear_text := "N"
 var zone_text := ""
@@ -54,18 +55,22 @@ func show_toast(t: String) -> void:
 func _rects() -> Dictionary:
 	var w := size.x
 	var h := size.y
-	var m := 36.0
-	var bs := 180.0
-	var pw := 165.0
-	var ph := 290.0
+	var mx := w * 0.085           # keep controls away from the screen corners
+	var mb := 70.0
+	var bs := 230.0
+	var pw := 220.0
+	var ph := 340.0
 	var r := {}
-	r["left"] = Rect2(m, h - bs - m, bs, bs)
-	r["right"] = Rect2(m + bs + 24.0, h - bs - m, bs, bs)
-	r["gas"] = Rect2(w - m - pw, h - ph - m, pw, ph)
-	r["brake"] = Rect2(w - m - pw * 2.0 - 28.0, h - ph * 0.66 - m, pw * 1.15, ph * 0.66)
-	r["reset"] = Rect2(w - 40.0 - 135.0, 24.0, 135.0, 80.0)
-	r["spot"] = Rect2(w - 40.0 - 135.0 * 2.0 - 14.0, 24.0, 135.0, 80.0)
-	r["cam"] = Rect2(w - 40.0 - 135.0 * 3.0 - 28.0, 24.0, 135.0, 80.0)
+	r["left"] = Rect2(mx, h - bs - mb, bs, bs)
+	r["right"] = Rect2(mx + bs + 36.0, h - bs - mb, bs, bs)
+	r["gas"] = Rect2(w - mx - pw, h - ph - mb, pw, ph)
+	r["brake"] = Rect2(w - mx - pw - 40.0 - 260.0, h - 250.0 - mb, 260.0, 250.0)
+	r["horn"] = Rect2(w - mx - pw - 40.0 - 260.0, h - 250.0 - mb - 200.0, 260.0, 170.0)
+	var tw := 170.0
+	var th := 100.0
+	r["reset"] = Rect2(w - mx - tw, 40.0, tw, th)
+	r["spot"] = Rect2(w - mx - tw * 2.0 - 16.0, 40.0, tw, th)
+	r["cam"] = Rect2(w - mx - tw * 3.0 - 32.0, 40.0, tw, th)
 	return r
 
 
@@ -90,6 +95,8 @@ func _down_set() -> Dictionary:
 		d["gas"] = true
 	if Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S):
 		d["brake"] = true
+	if Input.is_key_pressed(KEY_H) or Input.is_key_pressed(KEY_SPACE):
+		d["horn"] = true
 	return d
 
 
@@ -120,6 +127,7 @@ func _process(delta: float) -> void:
 	steer_axis = (1.0 if d.has("right") else 0.0) - (1.0 if d.has("left") else 0.0)
 	throttle = 1.0 if d.has("gas") else 0.0
 	brake = 1.0 if d.has("brake") else 0.0
+	horn = d.has("horn")
 	if _toast_time > 0.0:
 		_toast_time -= delta
 	if _acc_time > 0.0:
@@ -147,15 +155,17 @@ func _draw() -> void:
 				var s2 := r.size.x * 0.28
 				draw_colored_polygon(PackedVector2Array([Vector2(c.x + s2, c.y), Vector2(c.x - s2 * 0.6, c.y - s2), Vector2(c.x - s2 * 0.6, c.y + s2)]), Color.WHITE)
 			"gas":
-				_text(Vector2(r.position.x, c.y + 14.0), "GAS", r.size.x, 44)
+				_text(Vector2(r.position.x, c.y + 14.0), "GAS", r.size.x, 52)
 			"brake":
-				_text(Vector2(r.position.x, c.y + 14.0), "BRAKE", r.size.x, 40)
+				_text(Vector2(r.position.x, c.y + 14.0), "BRAKE", r.size.x, 44)
+			"horn":
+				_text(Vector2(r.position.x, c.y + 14.0), "HORN", r.size.x, 46, Color(1.0, 0.9, 0.4))
 			"cam":
-				_text(Vector2(r.position.x, c.y + 12.0), "CAM", r.size.x, 34)
+				_text(Vector2(r.position.x, c.y + 12.0), "CAM", r.size.x, 38)
 			"spot":
-				_text(Vector2(r.position.x, c.y + 12.0), "SPOT", r.size.x, 34)
+				_text(Vector2(r.position.x, c.y + 12.0), "SPOT", r.size.x, 38)
 			"reset":
-				_text(Vector2(r.position.x, c.y + 12.0), "RESET", r.size.x, 34)
+				_text(Vector2(r.position.x, c.y + 12.0), "RESET", r.size.x, 38)
 	# speedometer
 	var cx := size.x * 0.5
 	_text(Vector2(cx - 150.0, size.y - 70.0), str(int(speed_kmh)), 300.0, 120)

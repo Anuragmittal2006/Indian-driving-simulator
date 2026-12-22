@@ -6,12 +6,16 @@ const CarScript = preload("res://scripts/player_car.gd")
 const CamScript = preload("res://scripts/chase_camera.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const PedsScript = preload("res://scripts/pedestrians.gd")
+const AudioScript = preload("res://scripts/audio.gd")
 
 var world
 var car
 var cam
 var hud
 var peds
+var audio
+var _horn_prev := false
+var _horn_timer := 0.0
 var spot_index := 0
 
 
@@ -38,6 +42,8 @@ func _ready() -> void:
 	hud.reset_pressed.connect(_respawn)
 	hud.spot_pressed.connect(_next_spot)
 	hud.camera_pressed.connect(cam.toggle_mode)
+	audio = AudioScript.new()
+	add_child(audio)
 	_respawn()
 
 
@@ -53,6 +59,7 @@ func _on_accident() -> void:
 	car.on_hit()
 	cam.kick(1.0)
 	hud.show_accident()
+	audio.play_thud()
 
 
 func _next_spot() -> void:
@@ -60,7 +67,7 @@ func _next_spot() -> void:
 	_respawn()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	car.throttle = hud.throttle
 	car.brake = hud.brake
 	car.steer_input = hud.steer_axis
@@ -73,3 +80,17 @@ func _process(_delta: float) -> void:
 		hud.gear_text = "N"
 	hud.zone_text = world.zone_name(car.global_position)
 	hud.stats_text = "Hit %d   Avoided %d" % [peds.hits, peds.avoided_count]
+	# horn: people ahead react when honked at (repeat every 0.8 s while held)
+	if hud.horn:
+		_horn_timer += delta
+		if not _horn_prev or _horn_timer > 0.8:
+			peds.on_horn()
+			_horn_timer = 0.0
+	_horn_prev = hud.horn
+	# market ambience gets louder close to the market road (west arm: s = -x, t = -z)
+	var ms: float = -car.position.x
+	var mt: float = -car.position.z
+	var dx := maxf(maxf(12.0 - ms, ms - 1100.0), 0.0)
+	var dz := maxf(absf(mt) - 12.0, 0.0)
+	var mk := clampf(1.0 - sqrt(dx * dx + dz * dz) / 160.0, 0.0, 1.0)
+	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk)
