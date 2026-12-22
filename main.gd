@@ -7,6 +7,7 @@ const CamScript = preload("res://scripts/chase_camera.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const PedsScript = preload("res://scripts/pedestrians.gd")
 const AudioScript = preload("res://scripts/audio.gd")
+const TrafficScript = preload("res://scripts/traffic.gd")
 
 var world
 var car
@@ -14,6 +15,7 @@ var cam
 var hud
 var peds
 var audio
+var traffic
 var _horn_prev := false
 var _horn_timer := 0.0
 var spot_index := 0
@@ -30,6 +32,12 @@ func _ready() -> void:
 	peds.car = car
 	add_child(peds)
 	peds.accident.connect(_on_accident)
+	traffic = TrafficScript.new()
+	traffic.world = world
+	traffic.car = car
+	traffic.peds = peds
+	add_child(traffic)
+	traffic.crash.connect(_on_crash)
 	cam = CamScript.new()
 	cam.far = 1800.0
 	cam.target = car
@@ -54,6 +62,7 @@ func _respawn() -> void:
 	car.transform = sp["transform"]
 	car.reset_motion()
 	cam.snap()
+	traffic.reset()
 	hud.show_toast(sp["name"])
 
 
@@ -69,6 +78,13 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "people", hud.people_vol)
 	cfg.set_value("audio", "engine", hud.engine_vol)
 	cfg.save("user://settings.cfg")
+
+
+func _on_crash() -> void:
+	car.on_hit()
+	cam.kick(1.0)
+	hud.show_accident("Vehicle crash")
+	audio.play_thud()
 
 
 func _on_accident() -> void:
@@ -95,7 +111,7 @@ func _process(delta: float) -> void:
 	else:
 		hud.gear_text = "N"
 	hud.zone_text = world.zone_name(car.global_position)
-	hud.stats_text = "Hit %d   Avoided %d" % [peds.hits, peds.avoided_count]
+	hud.stats_text = "Hit %d   Avoided %d   Crash %d   Vehicles %d" % [peds.hits, peds.avoided_count, traffic.crashes, traffic.active_count()]
 	# horn: people ahead react when honked at (repeat every 0.8 s while held)
 	if hud.horn:
 		_horn_timer += delta

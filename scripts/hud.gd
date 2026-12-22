@@ -21,6 +21,7 @@ var gear_text := "N"
 var zone_text := ""
 var stats_text := ""
 var _acc_time := 0.0
+var _acc_text := "Pedestrian hit"
 
 var _toast := ""
 var _toast_time := 0.0
@@ -47,7 +48,8 @@ func _make_style(c: Color) -> StyleBoxFlat:
 	return s
 
 
-func show_accident() -> void:
+func show_accident(text := "Pedestrian hit") -> void:
+	_acc_text = text
 	_acc_time = 2.5
 
 
@@ -244,4 +246,4 @@ func _draw() -> void:
 	if _acc_time > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.0, 0.0, 0.30 * minf(1.0, _acc_time)))
 		_text(Vector2(cx - 600.0, size.y * 0.42), "ACCIDENT!", 1200.0, 150, Color(1.0, 0.25, 0.2))
-		_text(Vector2(cx - 600.0, size.y * 0.42 + 70.0), "Pedestrian hit", 1200.0, 54, Color.WHITE)
+		_text(Vector2(cx - 600.0, size.y * 0.42 + 70.0), _acc_text, 1200.0, 54, Color.WHITE)

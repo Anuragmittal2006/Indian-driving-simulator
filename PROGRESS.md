@@ -72,8 +72,19 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - HUD gear button -> Settings panel with 2 sliders (People/crowd sound, Car engine sound); saved in user://settings.cfg.
 - Crowd: 190 people pool, groups walk two abreast (~25% of a lane), singles at the edge.
 
+## Phase 2a - DONE (see latest release): TRAFFIC FRAMEWORK with generic box vehicles
+- `scripts/traffic.gd` (header comment explains it). Max 70 vehicles in a +-320 m window around the player on all 4 arms
+  (density per 100 m per direction: highway 0.8, south 0.9, narrow 0.5, market 2.0), speed ranges per road (km/h): highway 60-100,
+  2-lane 40-70, narrow 20-40, market 10-25. Keep left, follow lane centres (highway 2 lanes each way), drive straight through the chauraha
+  onto the opposite arm. IDM car-following; stop for the player, for walking people on the market road (nudge sideways / slow to 15 km/h near them),
+  for red lights at the stop line (6% "jumpers" ignore red) and do not enter the box while cross traffic is inside.
+- Every vehicle has personality numbers: aggression, patience, honk, light_jump, behavior ("overtaker" 80% / "calm" 20% - for Phase 2b bikes).
+- Player-vs-vehicle overlap = "Vehicle crash" overlay (HUD shows Hit / Avoided / Crash / Vehicles). `traffic.reset()` on respawn.
+- Local sim results: 0 overlaps, 0 red-light violations by normal drivers over 240 s, ~0.34 ms/frame desktop.
+- Vehicles are plain boxes (body + cabin, MultiMesh). Lane changes / overtaking are NOT implemented yet (that is Phase 2b with bikes).
+
 ## Roadmap
-- NEXT: Phase 2a (traffic framework: spawning along the roads, lane following, obstacle sensing, personality numbers) then Phase 2b BIKES.
+- NEXT: Phase 2b BIKES (replace box vehicles of type bike; lateral freedom: squeeze through gaps, overtake both sides, continuous horn).
   The user's bike spec is already in TRAFFIC_BEHAVIOR.md ("Bikes"): squeeze through any gap at full speed, never crash (stop just before),
   continuous horn while overtaking (stops after), overtake from BOTH sides. `audio/horn_bike.wav` is ready (use AudioStreamPlayer3D on each bike).
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
