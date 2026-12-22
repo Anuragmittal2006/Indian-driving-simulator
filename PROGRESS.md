@@ -53,10 +53,15 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - ~160 thele (fruit/veg, food cart, clothes, tea; many with umbrellas) on both footpaths, 4-9 static people around each
   (some spill onto the road edge). World keeps `world.stalls` (s, t, side) for pedestrian AI. Static for now, no collision yet.
 
+## Phase 1D + 1E - DONE (see latest release): walking pedestrians, sudden crossings, accident feedback
+- `scripts/pedestrians.gd` (details in TRAFFIC_BEHAVIOR.md "Implemented"). HUD shows "Hit N  Avoided M". Local test results:
+  50 km/h no brake -> hit; brake 0.7 s -> stops ~3 m short; brake 0.9 s -> hit; 80 km/h brake 0.7 s -> stops ~5 m short.
+- Cost ~0.9 ms/frame on desktop (far people refreshed every 4th frame). Pedestrians only on the market road for now
+  (not yet on highway/other roads, no zebra-crossing walkers at the chauraha).
+- Known simplifications: pedestrians do not avoid a stationary car; thele/static crowd have no collision; cars are not hit-tested vs thele.
+
 ## Roadmap
-- Phase 1D: WALKING pedestrians (simple walk animation) on the market road: singles/pairs, and groups of 3-4 that take >=25% of a lane.
-- Phase 1E: crossing behaviour (about 1 in 10 side walkers crosses, near-miss timing, accident if player doesn't brake) + collision/accident reaction.
-  Full spec: TRAFFIC_BEHAVIOR.md. (Old plan called these Phase 2f; they are done earlier at the user's request.)
+- Next suggestion: ask the user for BIKE behaviour (Phase 2a framework + 2b bikes), or tune pedestrians from feedback.
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
 - Phase 2b: bikes. 2c: cars. 2d: autos / e-rickshaws. 2e: trucks / buses.
 - Phase 2f: cycles / carts (pedestrians moved to 1D/1E). 2g: animals and obstacles (cows, dogs, speed breakers, potholes).

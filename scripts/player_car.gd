@@ -69,6 +69,11 @@ func reset_motion() -> void:
 		body.position = Vector3.ZERO
 
 
+func on_hit() -> void:
+	speed *= 0.55
+	_vy -= 1.2
+
+
 func set_driver_view(on: bool) -> void:
 	if cabin_group:
 		cabin_group.visible = not on

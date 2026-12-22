@@ -14,6 +14,8 @@ var steer_axis := 0.0
 var speed_kmh := 0.0
 var gear_text := "N"
 var zone_text := ""
+var stats_text := ""
+var _acc_time := 0.0
 
 var _toast := ""
 var _toast_time := 0.0
@@ -38,6 +40,10 @@ func _make_style(c: Color) -> StyleBoxFlat:
 	s.border_color = Color(1, 1, 1, 0.55)
 	s.set_border_width_all(3)
 	return s
+
+
+func show_accident() -> void:
+	_acc_time = 2.5
 
 
 func show_toast(t: String) -> void:
@@ -116,6 +122,8 @@ func _process(delta: float) -> void:
 	brake = 1.0 if d.has("brake") else 0.0
 	if _toast_time > 0.0:
 		_toast_time -= delta
+	if _acc_time > 0.0:
+		_acc_time -= delta
 	queue_redraw()
 
 
@@ -155,5 +163,10 @@ func _draw() -> void:
 	# info
 	_text(Vector2(30.0, 54.0), zone_text, 900.0, 36, Color(1, 0.95, 0.6), HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(30.0, 100.0), "FPS " + str(Engine.get_frames_per_second()), 300.0, 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(30.0, 146.0), stats_text, 700.0, 30, Color(1.0, 0.85, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
 	if _toast_time > 0.0:
 		_text(Vector2(cx - 500.0, 170.0), _toast, 1000.0, 46, Color(0.7, 1.0, 0.7))
+	if _acc_time > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.0, 0.0, 0.30 * minf(1.0, _acc_time)))
+		_text(Vector2(cx - 600.0, size.y * 0.42), "ACCIDENT!", 1200.0, 150, Color(1.0, 0.25, 0.2))
+		_text(Vector2(cx - 600.0, size.y * 0.42 + 70.0), "Pedestrian hit", 1200.0, 54, Color.WHITE)

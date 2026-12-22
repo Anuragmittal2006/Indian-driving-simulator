@@ -5,11 +5,13 @@ const WorldScript = preload("res://scripts/world.gd")
 const CarScript = preload("res://scripts/player_car.gd")
 const CamScript = preload("res://scripts/chase_camera.gd")
 const HudScript = preload("res://scripts/hud.gd")
+const PedsScript = preload("res://scripts/pedestrians.gd")
 
 var world
 var car
 var cam
 var hud
+var peds
 var spot_index := 0
 
 
@@ -19,6 +21,11 @@ func _ready() -> void:
 	car = CarScript.new()
 	car.world = world
 	add_child(car)
+	peds = PedsScript.new()
+	peds.world = world
+	peds.car = car
+	add_child(peds)
+	peds.accident.connect(_on_accident)
 	cam = CamScript.new()
 	cam.far = 1800.0
 	cam.target = car
@@ -42,6 +49,12 @@ func _respawn() -> void:
 	hud.show_toast(sp["name"])
 
 
+func _on_accident() -> void:
+	car.on_hit()
+	cam.kick(1.0)
+	hud.show_accident()
+
+
 func _next_spot() -> void:
 	spot_index = (spot_index + 1) % world.spots.size()
 	_respawn()
@@ -59,3 +72,4 @@ func _process(_delta: float) -> void:
 	else:
 		hud.gear_text = "N"
 	hud.zone_text = world.zone_name(car.global_position)
+	hud.stats_text = "Hit %d   Avoided %d" % [peds.hits, peds.avoided_count]
