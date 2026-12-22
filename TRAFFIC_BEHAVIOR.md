@@ -22,9 +22,15 @@ Implement ONE type per phase (user's rule).
 - Overtaking happens from **BOTH sides**. Traffic keeps left, so the "proper" overtake is from the right, but bikers (especially) also overtake on the
   LEFT whenever there is space on a car's left. Horn is always blown.
 
+## Bike mix (told after build-9; for Phase 2b)
+- Not all bikes behave the same. Out of every 10 bikes: **2 are calm** - they ride normally along the road side at ~30-60 km/h depending on place
+  (slow in the market, faster on the highway). The other **8 always overtake** and keep weaving/squeezing forward as described above.
+- Each bike therefore gets `behavior = "calm"` (20%) or `"overtaker"` (80%).
+
 ## Pedestrian tuning after build-8 (user feedback)
-- Walkers must NOT block the road too much: people on one side should cover only ~**10-15% of a lane** (walk in single file hugging the road edge),
-  so a car can still use that lane and just steers slightly into the other lane to pass.
+- Walkers must NOT block the road too much: people on one side should cover only a small part of a lane so a car can still use that lane
+  and just steers slightly into the other lane to pass. (build-8: single file ~13% felt unnatural -> build-10: singles ~13%, pairs/groups of 3-4 walk
+  two abreast, staggered, ~25% of a lane. User asked for slightly more crowd too: 190 people pool.)
 - Some walk in the lane; when the player **honks**, they step aside slowly and "arrogantly" (late, lazy, looking back at the car).
 
 ## Sound (user wants atmosphere)

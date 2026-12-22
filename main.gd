@@ -42,6 +42,8 @@ func _ready() -> void:
 	hud.reset_pressed.connect(_respawn)
 	hud.spot_pressed.connect(_next_spot)
 	hud.camera_pressed.connect(cam.toggle_mode)
+	hud.settings_saved.connect(_save_settings)
+	_load_settings()
 	audio = AudioScript.new()
 	add_child(audio)
 	_respawn()
@@ -53,6 +55,20 @@ func _respawn() -> void:
 	car.reset_motion()
 	cam.snap()
 	hud.show_toast(sp["name"])
+
+
+func _load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://settings.cfg") == OK:
+		hud.people_vol = float(cfg.get_value("audio", "people", 0.8))
+		hud.engine_vol = float(cfg.get_value("audio", "engine", 0.8))
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("audio", "people", hud.people_vol)
+	cfg.set_value("audio", "engine", hud.engine_vol)
+	cfg.save("user://settings.cfg")
 
 
 func _on_accident() -> void:
@@ -93,4 +109,4 @@ func _process(delta: float) -> void:
 	var dx := maxf(maxf(12.0 - ms, ms - 1100.0), 0.0)
 	var dz := maxf(absf(mt) - 12.0, 0.0)
 	var mk := clampf(1.0 - sqrt(dx * dx + dz * dz) / 160.0, 0.0, 1.0)
-	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk)
+	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk, hud.people_vol, hud.engine_vol)

@@ -8,9 +8,9 @@ extends Node3D
 signal accident
 signal avoided
 
-const MAX_PERSONS := 140
+const MAX_PERSONS := 190
 const WIN := 230.0            # people exist within +-WIN metres (along the road) of the player
-const FREE_RESERVE := 10
+const FREE_RESERVE := 12
 const CROSS_CHANCE := 0.10
 const REACT_T := 0.7          # reaction time the player is "given"
 const BRAKE_DECEL := 9.0
@@ -119,9 +119,9 @@ func _populate(ps: float) -> void:
 func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0) -> Dictionary:
 	var r := _rng.randf()
 	var n := 1
-	if r > 0.5:
+	if r > 0.40:
 		n = 2
-	if r > 0.75:
+	if r > 0.68:
 		n = 3 + (_rng.randi() % 2)
 	if n_force > 0:
 		n = n_force
@@ -129,7 +129,9 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 		return {}
 	var side := -1.0 if _rng.randf() < 0.5 else 1.0
 	# most people hug the road edge in single file (~10-15% of a lane); ~20% of singles/pairs walk inside the lane
-	var t := side * _rng.randf_range(3.05, 3.3)
+	var t := side * _rng.randf_range(3.15, 3.3)
+	if n >= 2:
+		t = side * _rng.randf_range(3.25, 3.35)
 	if n <= 2 and _rng.randf() < 0.2:
 		t = side * _rng.randf_range(1.9, 2.5)
 	if not is_nan(t_force):
@@ -148,8 +150,12 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 		p["ent"] = e
 		p["h"] = _rng.randf_range(1.55, 1.82)
 		p["phase"] = _rng.randf() * TAU
-		p["ofs_s"] = (float(k) - (n - 1) * 0.5) * 0.85 + _rng.randf_range(-0.12, 0.12)
-		p["ofs_t"] = _rng.randf_range(-0.07, 0.07)
+		# groups walk two abreast (staggered): about 25% of a lane, not a single file
+		var col := k % 2
+		var row := k / 2
+		var rows := (n + 1) / 2
+		p["ofs_s"] = (float(row) - (rows - 1) * 0.5) * 0.95 + float(col) * 0.35 + _rng.randf_range(-0.1, 0.1)
+		p["ofs_t"] = -side * 0.45 * float(col) + _rng.randf_range(-0.05, 0.05)
 		p["cur_s"] = p["ofs_s"]
 		p["cur_t"] = p["ofs_t"]
 		p["tgt_s"] = p["cur_s"]

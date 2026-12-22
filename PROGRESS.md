@@ -68,6 +68,10 @@ so read `ci.log` from branch `ci-logs` via the contents API.
   engine (pitch follows a 6-gear model), car horn (loop), market ambience (babble, vendor calls, far honks; louder near the market road),
   accident thud+gasp, and `horn_bike.wav` (ready for Phase 2b bikes).
 
+## Phase 1G - DONE: settings + crowd tweak (build-10)
+- HUD gear button -> Settings panel with 2 sliders (People/crowd sound, Car engine sound); saved in user://settings.cfg.
+- Crowd: 190 people pool, groups walk two abreast (~25% of a lane), singles at the edge.
+
 ## Roadmap
 - NEXT: Phase 2a (traffic framework: spawning along the roads, lane following, obstacle sensing, personality numbers) then Phase 2b BIKES.
   The user's bike spec is already in TRAFFIC_BEHAVIOR.md ("Bikes"): squeeze through any gap at full speed, never crash (stop just before),

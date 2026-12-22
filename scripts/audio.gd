@@ -31,7 +31,11 @@ func _ready() -> void:
 	_market.play()
 
 
-func update(speed_kmh: float, throttle: float, horn_down: bool, market_k: float) -> void:
+func _db(v: float) -> float:
+	return -80.0 if v < 0.005 else linear_to_db(v)
+
+
+func update(speed_kmh: float, throttle: float, horn_down: bool, market_k: float, people_vol := 0.8, engine_vol := 0.8) -> void:
 	var gears := [0.0, 22.0, 45.0, 75.0, 110.0, 160.0, 400.0]
 	var g := 0
 	for i in range(1, gears.size()):
@@ -41,12 +45,12 @@ func update(speed_kmh: float, throttle: float, horn_down: bool, market_k: float)
 	var hi: float = gears[mini(g + 1, gears.size() - 1)]
 	var rpm := clampf((speed_kmh - lo) / maxf(hi - lo, 1.0), 0.0, 1.0)
 	_engine.pitch_scale = 0.8 + 1.5 * rpm + 0.25 * throttle
-	_engine.volume_db = -16.0 + 5.0 * throttle
+	_engine.volume_db = -16.0 + 5.0 * throttle + _db(engine_vol / 0.8)
 	if horn_down and not _horn.playing:
 		_horn.play()
 	elif not horn_down and _horn.playing:
 		_horn.stop()
-	_market.volume_db = -60.0 if market_k < 0.01 else lerpf(-32.0, -8.0, market_k)
+	_market.volume_db = -80.0 if market_k < 0.01 else lerpf(-32.0, -8.0, market_k) + _db(people_vol / 0.8)
 
 
 func play_thud() -> void:
