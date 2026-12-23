@@ -111,7 +111,7 @@ func _process(delta: float) -> void:
 	else:
 		hud.gear_text = "N"
 	hud.zone_text = world.zone_name(car.global_position)
-	hud.stats_text = "Hit %d   Avoided %d   Crash %d   Vehicles %d" % [peds.hits, peds.avoided_count, traffic.crashes, traffic.active_count()]
+	hud.stats_text = "Hit %d   Avoided %d   Crash %d   Vehicles %d (bikes %d)" % [peds.hits, peds.avoided_count, traffic.crashes, traffic.active_count(), traffic.bike_count()]
 	# horn: people ahead react when honked at (repeat every 0.8 s while held)
 	if hud.horn:
 		_horn_timer += delta

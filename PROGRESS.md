@@ -83,8 +83,21 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Local sim results: 0 overlaps, 0 red-light violations by normal drivers over 240 s, ~0.34 ms/frame desktop.
 - Vehicles are plain boxes (body + cabin, MultiMesh). Lane changes / overtaking are NOT implemented yet (that is Phase 2b with bikes).
 
+## Phase 2b - DONE (see latest release): BIKES (in `scripts/traffic.gd`, `_decide_bike`)
+- ~55-70% of vehicles are bikes (per-road share). Drawn as 4 MultiMeshes (frame, 2 wheels, rider torso, helmet head), lean when weaving.
+- 20% "calm": keep to the road side (shoulder/left edge) at 28-65 km/h (market ~30, highway ~60). 80% "overtaker": desired 30-50 (market) ... 80-110 km/h (highway).
+- Brain: lateral bins of 0.4 m across the usable road (own side, oncoming lane, shoulder; never the highway median). Every obstacle (vehicles both directions,
+  also through the junction, the player, walking people, red-light wall) blocks the bins it covers with a SAFE SPEED (can still stop even if the obstacle brakes hard).
+  The bike picks the bin with the best reachable speed (small bonus for its old choice / preferred t), moves laterally at up to 2.2 m/s and drives at the safe speed:
+  it squeezes through any gap that is wide enough at full speed, never cuts in front of a vehicle that has no room to brake, waits in the other lane if it must,
+  and stops before a collision. Deadlock breaker: stuck > 5 s (not at a red light) => 3 s "ghost" against oncoming vehicles.
+- Overtakers honk continuously while passing (horn_bike.wav on a pool of 6 AudioStreamPlayer3D following the nearest honking bikes); horn stays 0.5 s after the pass.
+  Overtakes happen on both sides (verified: outer shoulder/left lane on highway, oncoming lane/right on 2-lane roads).
+- Bikes obey red lights (15% jumpers) and filter forward between queued vehicles. Local sim: 0 player crashes, overtakers avg ~45 km/h in dense test traffic.
+- Known: a few tiny overlaps (<0.3 m) in red-light queues / head-on ghost passes (visual only); AI tick ~1 ms desktop (decisions every 4th frame per bike).
+
 ## Roadmap
-- NEXT: Phase 2b BIKES (replace box vehicles of type bike; lateral freedom: squeeze through gaps, overtake both sides, continuous horn).
+- NEXT: Phase 2c CARS (ask the user for car behaviour first; today cars are plain boxes: lane followers with IDM).
   The user's bike spec is already in TRAFFIC_BEHAVIOR.md ("Bikes"): squeeze through any gap at full speed, never crash (stop just before),
   continuous horn while overtaking (stops after), overtake from BOTH sides. `audio/horn_bike.wav` is ready (use AudioStreamPlayer3D on each bike).
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.
