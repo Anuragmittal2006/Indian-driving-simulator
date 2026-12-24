@@ -16,6 +16,11 @@ var hud
 var peds
 var audio
 var traffic
+var mirror_vp: SubViewport
+var mirror_cam: Camera3D
+var mirror_tex: TextureRect
+var mirror_frame: ColorRect
+var mirror_on := true
 var _horn_prev := false
 var _horn_timer := 0.0
 var spot_index := 0
@@ -45,12 +50,16 @@ func _ready() -> void:
 	cam.current = true
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	_build_mirror(layer)
 	hud = HudScript.new()
 	layer.add_child(hud)
 	hud.reset_pressed.connect(_respawn)
 	hud.spot_pressed.connect(_next_spot)
 	hud.camera_pressed.connect(cam.toggle_mode)
 	hud.settings_saved.connect(_save_settings)
+	hud.look_delta.connect(func(rel: Vector2): cam.add_look(rel.x, rel.y))
+	hud.look_released.connect(cam.release_look)
+	hud.mirror_pressed.connect(func(): mirror_on = not mirror_on)
 	_load_settings()
 	audio = AudioScript.new()
 	add_child(audio)
@@ -64,6 +73,50 @@ func _respawn() -> void:
 	cam.snap()
 	traffic.reset()
 	hud.show_toast(sp["name"])
+
+
+func _build_mirror(layer: CanvasLayer) -> void:
+	# rear-view mirror: a second camera looking backwards, drawn small at the top centre (flipped like a real mirror)
+	mirror_vp = SubViewport.new()
+	mirror_vp.size = Vector2i(560, 190)
+	mirror_vp.msaa_3d = Viewport.MSAA_DISABLED
+	mirror_vp.gui_disable_input = true
+	mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(mirror_vp)
+	mirror_cam = Camera3D.new()
+	mirror_cam.fov = 70.0
+	mirror_cam.near = 0.3
+	mirror_cam.far = 400.0
+	mirror_vp.add_child(mirror_cam)
+	mirror_cam.current = true
+	mirror_frame = ColorRect.new()
+	mirror_frame.color = Color(0.05, 0.05, 0.06, 0.95)
+	mirror_frame.size = Vector2(580, 210)
+	layer.add_child(mirror_frame)
+	mirror_tex = TextureRect.new()
+	mirror_tex.texture = mirror_vp.get_texture()
+	mirror_tex.flip_h = true
+	mirror_tex.size = Vector2(560, 190)
+	layer.add_child(mirror_tex)
+
+
+func _update_mirror() -> void:
+	var vis := mirror_on
+	mirror_tex.visible = vis
+	mirror_frame.visible = vis
+	if not vis:
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	var w: float = hud.size.x
+	# keep the mirror clear of the top buttons (it sits to the left of them) and of the info text
+	var btn_left: float = hud._rects()["mir"].position.x
+	var mx := clampf(minf(w * 0.5 - 290.0, btn_left - 610.0), 500.0, w)
+	mirror_frame.position = Vector2(mx, 20.0)
+	mirror_tex.position = Vector2(mx + 10.0, 30.0)
+	mirror_cam.global_transform = car.global_transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0.0, 1.35, 1.9))
+	# render it every second frame to save GPU time
+	if Engine.get_frames_drawn() % 2 == 0:
+		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func _load_settings() -> void:
@@ -126,3 +179,4 @@ func _process(delta: float) -> void:
 	var dz := maxf(absf(mt) - 12.0, 0.0)
 	var mk := clampf(1.0 - sqrt(dx * dx + dz * dz) / 160.0, 0.0, 1.0)
 	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk, hud.people_vol, hud.engine_vol)
+	_update_mirror()

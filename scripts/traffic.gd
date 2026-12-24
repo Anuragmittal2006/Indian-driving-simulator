@@ -267,6 +267,8 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 			"lane_t": pref, "t_target": lt, "v": v0 * 0.7, "v0": v0, "acc": 0.0, "slow": false, "len": 1.9, "wid": 0.7,
 			"yaw": 0.0, "frozen": 0.0, "T": 0.6, "amax": 2.4 + ag * 1.4, "s0": 1.0, "calm": calm, "pref": pref, "bk": lt,
 			"horn": false, "horn_until": 0.0, "lean": 0.0, "stuck": 0.0, "ghost": 0.0, "waiting": false,
+			"horn_style": "cont" if _rng.randf() < 0.5 else "beeps", "beep_left": 0, "beep_next": 0.0, "beep_until": 0.0,
+			"warn_uid": 0, "warn_cd": 0.0, "ped_cd": 0.0, "last_seq": -10.0,
 			"jumper": _rng.randf() < 0.15,
 			"pers": {"aggression": ag, "patience": _rng.randf(), "honk": _rng.randf(), "light_jump": 0.15,
 				"behavior": "calm" if calm else "overtaker"},
@@ -329,6 +331,7 @@ func _tick(dt: float) -> void:
 			if v["type"] == "bike":
 				if (i + _frame) % 4 == 0:
 					_decide_bike(v)
+				_horn_frame(v)
 				if float(v["v"]) < 0.4 and not bool(v["waiting"]):
 					v["stuck"] = float(v["stuck"]) + dt
 					if float(v["stuck"]) > 5.0:
@@ -533,6 +536,21 @@ func _decide(v: Dictionary) -> void:
 	v["t_target"] = float(v["lane_t"]) + nudge
 
 
+func _queue_beeps(v: Dictionary, n: int) -> void:
+	if int(v["beep_left"]) == 0 and _clock >= float(v["beep_until"]):
+		v["beep_left"] = n
+		v["beep_next"] = _clock
+		v["last_seq"] = _clock
+
+
+func _horn_frame(v: Dictionary) -> void:
+	if int(v["beep_left"]) > 0 and _clock >= float(v["beep_next"]):
+		v["beep_until"] = _clock + 0.2
+		v["beep_next"] = _clock + 0.38
+		v["beep_left"] = int(v["beep_left"]) - 1
+	v["horn"] = _clock < float(v["beep_until"]) or _clock < float(v["horn_until"])
+
+
 func _stop_gap(v: Dictionary) -> float:
 	# distance to the red stop line / blocked junction for an inbound vehicle, or 1e9 if it may go
 	if int(v["dir"]) != -1 or bool(v["jumper"]):
@@ -572,8 +590,10 @@ func _decide_bike(v: Dictionary) -> void:
 	behind_blk.resize(nb)
 	behind_blk.fill(0)
 	var kc := clampi(int((vt - lo_t) / BIN), 0, nb - 1)
-	var horn_need := false
-	var horn_keep := false
+	var tgt_gap := 1e9
+	var tgt_uid := 0
+	var beside := false
+	var ped_near := false
 	var d: Vector3 = _dirs[arm]
 	var right := Vector3(-d.z, 0.0, d.x)
 
@@ -591,10 +611,12 @@ func _decide_bike(v: Dictionary) -> void:
 			var same: bool = int(o["dir"]) == ds
 			if same and absf(float(o["t"]) - vt) < 2.6 and vv > float(o["v"]) + 0.8:
 				var gap := (float(o["s"]) - vs) * float(ds) - (float(o["len"]) + blen) * 0.5
-				if gap > -2.0 and gap < 25.0:
-					horn_need = true
+				if gap > -2.0 and gap < 26.0:
+					if gap < tgt_gap:
+						tgt_gap = gap
+						tgt_uid = int(o["uid"])
 				elif gap <= -2.0 and gap > -(float(o["len"]) + blen):
-					horn_keep = true
+					beside = true
 	if ds == -1 and vs < J + 30.0:
 		var ocm: Dictionary = _cells.get(OPP[arm], {})
 		for ci in range(0, 8):
@@ -610,8 +632,9 @@ func _decide_bike(v: Dictionary) -> void:
 	if pgap > -(4.0 + blen) and pgap < 70.0:
 		var pvo := maxf(0.0, pfwd.dot(d * float(ds)) * car.speed)
 		_bike_block(allow, nb, lo_t, hi_t, pp.dot(right), 1.75, bw, pgap, pvo, true, vv, vt, kc)
-		if absf(pp.dot(right) - vt) < 2.6 and vv > pvo + 0.8 and pgap > -2.0 and pgap < 25.0:
-			horn_need = true
+		if absf(pp.dot(right) - vt) < 2.6 and vv > pvo + 0.8 and pgap > -2.0 and pgap < 26.0 and pgap < tgt_gap:
+			tgt_gap = pgap
+			tgt_uid = -1
 	if arm == "west" and not _buckets.is_empty():
 		var b0 := int(floor(vs / 8.0))
 		for k in range(-1, 9):
@@ -625,7 +648,7 @@ func _decide_bike(v: Dictionary) -> void:
 					continue
 				_bike_block(allow, nb, lo_t, hi_t, prv.y, 0.5, bw, gp, 0.0, true, vv, vt, kc)
 				if absf(prv.y - vt) < 1.6 and gp > 0.0 and gp < 9.0 and vv > 2.5:
-					horn_need = true
+					ped_near = true
 	# red light / blocked junction: a wall across the whole road
 	var sg := _stop_gap(v)
 	v["waiting"] = sg < 1e8
@@ -681,10 +704,25 @@ func _decide_bike(v: Dictionary) -> void:
 		v["acc"] = clampf((v_target - vv) / 0.6, 0.0, float(v["amax"]))
 	v["slow"] = false
 	v["dbg"] = [best_pa, v_target, sg, kc, best_k]
-	# ---- continuous horn while overtaking, off shortly after it is finished (overtakers only) ----
-	if not calm and (horn_need or horn_keep):
-		v["horn_until"] = _clock + 0.5
-	v["horn"] = _clock < float(v["horn_until"])
+	# ---- horn (overtakers only) ----
+	# 1) coming up behind a slower vehicle: 2-3 short beeps (once per vehicle)
+	# 2) when it is really passing: half of the bikes blow ONE CONTINUOUS horn until the pass is over,
+	#    the other half just do beep-beep while passing
+	# 3) no room after the beeps -> it follows quietly and waits; the moment it can go, step 2 starts
+	if not calm:
+		var passing := beside or (tgt_uid != 0 and tgt_gap < 14.0)
+		if tgt_uid != 0 and tgt_gap < 26.0 and int(v["warn_uid"]) != tgt_uid and _clock > float(v["warn_cd"]):
+			v["warn_uid"] = tgt_uid
+			v["warn_cd"] = _clock + 4.0
+			_queue_beeps(v, 2 + (_rng.randi() % 2))
+		if passing:
+			if v["horn_style"] == "cont":
+				v["horn_until"] = _clock + 0.6
+			elif _clock - float(v["last_seq"]) > 3.0:
+				_queue_beeps(v, 2)
+		if ped_near and _clock > float(v["ped_cd"]):
+			v["ped_cd"] = _clock + 4.0
+			_queue_beeps(v, 1 + (_rng.randi() % 2))
 
 
 func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, behind_blk: PackedByteArray, nb: int, lo_t: float, hi_t: float, kc: int) -> void:

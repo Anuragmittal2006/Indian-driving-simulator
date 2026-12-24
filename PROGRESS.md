@@ -96,6 +96,13 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Bikes obey red lights (15% jumpers) and filter forward between queued vehicles. Local sim: 0 player crashes, overtakers avg ~45 km/h in dense test traffic.
 - Known: a few tiny overlaps (<0.3 m) in red-light queues / head-on ghost passes (visual only); AI tick ~1 ms desktop (decisions every 4th frame per bike).
 
+## Phase 2b.1 + 1H - DONE (build-13): bike horn tuning + camera views
+- Bike horn (overtakers only, calm bikes never honk): coming up behind a slower vehicle -> 2-3 short beeps once per vehicle; when really passing, half of the bikes
+  (`horn_style` "cont") blow one continuous horn until the pass ends (+0.6 s), the other half ("beeps") only beep-beep; no room after the beeps -> follow quietly, wait,
+  then pass with the horn. Pedestrians ahead -> 1-2 beeps (4 s cooldown). Beeps = 0.2 s on / 0.18 s off using the looping horn sample.
+- Camera: CAM button cycles chase -> driver -> HIGH (further back/above). Drag a finger on an empty part of the screen to look around (even fully behind), it springs back.
+  REAR button toggles a rear-view mirror (second camera in a SubViewport 560x190, flipped like a mirror, rendered every 2nd frame) placed left of the top buttons.
+
 ## Roadmap
 - NEXT: Phase 2c CARS (ask the user for car behaviour first; today cars are plain boxes: lane followers with IDM).
   The user's bike spec is already in TRAFFIC_BEHAVIOR.md ("Bikes"): squeeze through any gap at full speed, never crash (stop just before),

@@ -5,9 +5,12 @@ signal reset_pressed
 signal spot_pressed
 signal camera_pressed
 signal settings_saved
+signal mirror_pressed
+signal look_delta(rel: Vector2)
+signal look_released
 
 const CONTROL_BTNS := ["left", "right", "gas", "brake", "horn"]
-const TAP_BTNS := ["cam", "spot", "reset"]
+const TAP_BTNS := ["cam", "spot", "reset", "mir"]
 
 var throttle := 0.0
 var brake := 0.0
@@ -78,6 +81,7 @@ func _rects() -> Dictionary:
 	r["spot"] = Rect2(w - mx - tw * 2.0 - 16.0, 40.0, tw, th)
 	r["cam"] = Rect2(w - mx - tw * 3.0 - 32.0, 40.0, tw, th)
 	r["set"] = Rect2(w - mx - tw * 3.0 - 32.0 - 116.0, 40.0, 100.0, th)
+	r["mir"] = Rect2(w - mx - tw * 3.0 - 32.0 - 116.0 - 186.0, 40.0, 170.0, th)
 	if settings_open:
 		var pn := _panel_rect()
 		r["close"] = Rect2(pn.end.x - 200.0, pn.position.y + 20.0, 170.0, 80.0)
@@ -131,6 +135,8 @@ func _input(event: InputEvent) -> void:
 				settings_saved.emit()
 			elif b.begins_with("sl_"):
 				_slider_set(b, st.position.x)
+			if b == "mir":
+				mirror_pressed.emit()
 			if b == "cam":
 				camera_pressed.emit()
 			elif b == "spot":
@@ -142,11 +148,15 @@ func _input(event: InputEvent) -> void:
 			_touch_btn.erase(st.index)
 			if old.begins_with("sl_"):
 				settings_saved.emit()
+			elif old == "":
+				look_released.emit()
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		var cur: String = _touch_btn.get(sd.index, "")
 		if cur.begins_with("sl_"):
 			_slider_set(cur, sd.position.x)
+		elif cur == "" and not settings_open:
+			look_delta.emit(sd.relative)
 		if cur in CONTROL_BTNS:
 			var nb := _hit(sd.position)
 			_touch_btn[sd.index] = nb if nb in CONTROL_BTNS else ""
@@ -197,6 +207,8 @@ func _draw() -> void:
 		draw_style_box(_style_down if down.has(k) else _style_idle, r)
 		var c := r.get_center()
 		match k:
+			"mir":
+				_text(Vector2(r.position.x, c.y + 12.0), "REAR", r.size.x, 38)
 			"set":
 				draw_arc(c, 24.0, 0.0, TAU, 32, Color.WHITE, 6.0)
 				for gi in 8:
@@ -242,7 +254,7 @@ func _draw() -> void:
 	_text(Vector2(30.0, 100.0), "FPS " + str(Engine.get_frames_per_second()), 300.0, 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(30.0, 146.0), stats_text, 700.0, 30, Color(1.0, 0.85, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
 	if _toast_time > 0.0:
-		_text(Vector2(cx - 500.0, 170.0), _toast, 1000.0, 46, Color(0.7, 1.0, 0.7))
+		_text(Vector2(cx - 500.0, 290.0), _toast, 1000.0, 46, Color(0.7, 1.0, 0.7))
 	if _acc_time > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.8, 0.0, 0.0, 0.30 * minf(1.0, _acc_time)))
 		_text(Vector2(cx - 600.0, size.y * 0.42), "ACCIDENT!", 1200.0, 150, Color(1.0, 0.25, 0.2))
