@@ -103,8 +103,22 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Camera: CAM button cycles chase -> driver -> HIGH (further back/above). Drag a finger on an empty part of the screen to look around (even fully behind), it springs back.
   REAR button toggles a rear-view mirror (second camera in a SubViewport 560x190, flipped like a mirror, rendered every 2nd frame) placed left of the top buttons.
 
+## Phase 2c + 1I - DONE (build-14): CARS (planner shared with bikes) + tilt steering
+- Cars now use the SAME lateral planner as bikes (`_decide_bike` in traffic.gd, name kept) with per-vehicle numbers: `react` (reaction time: bike 0.4, normal car 1.1, rash 0.5),
+  `bb` (planned braking), `lat_rate`, `lat_w`/`pref_w` (cost of leaving the preferred lane centre), lateral margin (rash 0.05 m, normal 0.25 m, bike 0.14 m).
+  Cars use `ROAD_T_CAR` (highway: own carriageway only, other roads: whole road incl. oncoming lane).
+- Normal cars: stay in lane, change lane to overtake only when it is worth it and safe (highway lane change + return; market: nearly always queue), never cut in front of a car
+  that has no room to brake. RASH cars (RASH_P: highway 20%, south 15%, east 12%, market 0%) are PURE WHITE, faster (x1.3), tiny margins: squeeze between two cars at full speed,
+  never wait, honk needlessly (beeps every ~3 s when tailgating, continuous horn when passing). Everybody else is colourful (COLORS has no white/grey/black).
+- AI car horns use `audio/horn_car.wav` through the same 8-player AudioStreamPlayer3D pool as bike horns (pitch varies per vehicle).
+- Tilt steering: Settings -> Steering control: ARROWS / TILT / FLIP TILT (saved). Uses Input.get_accelerometer(): steer = -accel.x/4.5 (landscape, wheel-like), dead zone 0.06;
+  FLIP TILT reverses it if a device feels backwards (not testable in the sandbox - check on the phone).
+
 ## Roadmap
-- NEXT: Phase 2c CARS (ask the user for car behaviour first; today cars are plain boxes: lane followers with IDM).
+- NEXT (suggested order): Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
+  2-lane<->market far end, 90-degree galis/side roads). This needs a rewrite of the straight "arm" coordinate system (world.gd, traffic.gd, pedestrians.gd, signals.gd)
+  into path-based roads (polyline with s along the road, t sideways) - do it in sub-phases: 3a-1 path roads + curves + loops, 3a-2 galis and merging traffic.
+  Then Phase 2d TRUCKS (spec in TRAFFIC_BEHAVIOR.md).
   The user's bike spec is already in TRAFFIC_BEHAVIOR.md ("Bikes"): squeeze through any gap at full speed, never crash (stop just before),
   continuous horn while overtaking (stops after), overtake from BOTH sides. `audio/horn_bike.wav` is ready (use AudioStreamPlayer3D on each bike).
 - Phase 2a: generic traffic framework (spawning, lane-less movement, personality params). No real vehicle types yet.

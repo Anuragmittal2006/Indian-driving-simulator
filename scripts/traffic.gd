@@ -35,10 +35,19 @@ const ROAD_T := {
 const BIN := 0.4
 const BIKE_B := 7.0       # braking a bike plans with (max possible is 9)
 const OPP := {"north": "south", "south": "north", "east": "west", "west": "east"}
-const COLORS := [
-	Color(0.85, 0.85, 0.88), Color(0.15, 0.15, 0.18), Color(0.75, 0.12, 0.12), Color(0.15, 0.30, 0.65),
-	Color(0.80, 0.80, 0.30), Color(0.45, 0.45, 0.50), Color(0.20, 0.50, 0.30), Color(0.90, 0.55, 0.15),
+const COLORS := [        # colourful only - plain white is reserved for rash cars
+	Color(0.85, 0.12, 0.12), Color(0.15, 0.30, 0.85), Color(0.95, 0.80, 0.10), Color(0.15, 0.60, 0.25),
+	Color(0.95, 0.50, 0.10), Color(0.55, 0.20, 0.70), Color(0.10, 0.60, 0.65), Color(0.95, 0.40, 0.60),
 ]
+const RASH_WHITE := Color(1.0, 1.0, 1.0)
+const RASH_P := {"north": 0.20, "east": 0.12, "south": 0.15, "west": 0.0}      # share of cars that drive rashly
+# lateral range for a car's CENTRE (highway: own carriageway only; other roads: whole road, so it may use the oncoming lane to overtake)
+const ROAD_T_CAR := {
+	"north": {1: [-7.1, -1.95], -1: [1.95, 7.1]},
+	"east": {1: [-1.65, 1.65], -1: [-1.65, 1.65]},
+	"south": {1: [-2.55, 2.55], -1: [-2.55, 2.55]},
+	"west": {1: [-2.55, 2.55], -1: [-2.55, 2.55]},
+}
 
 var world = null
 var car = null
@@ -61,6 +70,13 @@ var _frame := 0
 var _uid := 0
 var _crash_cool := 0.0
 var _clock := 0.0
+var _cur_b := 7.0
+var _cur_react := 0.4
+var _cur_margin := 1.2
+var _cur_lat := 0.14
+var _stream_bike = null
+var _stream_car = null
+var _horn_kind: Array = []
 var _cells := {}
 var _slot_kind: Array = []
 var _mm_body: MultiMesh
@@ -99,21 +115,27 @@ func _ready() -> void:
 		_slot_kind.append(0)
 		_hide(i)
 	# bike horns: a small pool of 3D sound players follows the nearest honking bikes
-	var st = load("res://audio/horn_bike.wav")
-	if st is AudioStreamWAV:
-		var w := st as AudioStreamWAV
-		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		w.loop_begin = 100
-		w.loop_end = int(w.get_length() * float(w.mix_rate))
-	for k in 6:
+	for hp in ["res://audio/horn_bike.wav", "res://audio/horn_car.wav"]:
+		var st = load(hp)
+		if st is AudioStreamWAV:
+			var w := st as AudioStreamWAV
+			w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			w.loop_begin = 100
+			w.loop_end = int(w.get_length() * float(w.mix_rate))
+		if hp.ends_with("bike.wav"):
+			_stream_bike = st
+		else:
+			_stream_car = st
+	for k in 8:
 		var ap := AudioStreamPlayer3D.new()
-		ap.stream = st
+		ap.stream = _stream_bike
 		ap.unit_size = 12.0
 		ap.max_distance = 140.0
 		ap.volume_db = -4.0
 		add_child(ap)
 		_horn_players.append(ap)
 		_horn_owner.append(-1)
+		_horn_kind.append("bike")
 
 
 func _make_mm(mat: Material, count: int) -> MultiMesh:
@@ -267,6 +289,7 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 			"lane_t": pref, "t_target": lt, "v": v0 * 0.7, "v0": v0, "acc": 0.0, "slow": false, "len": 1.9, "wid": 0.7,
 			"yaw": 0.0, "frozen": 0.0, "T": 0.6, "amax": 2.4 + ag * 1.4, "s0": 1.0, "calm": calm, "pref": pref, "bk": lt,
 			"horn": false, "horn_until": 0.0, "lean": 0.0, "stuck": 0.0, "ghost": 0.0, "waiting": false,
+			"rash": false, "react": 0.4, "bb": 7.0, "lat_rate": 2.2, "tail_t": 0.0, "tail_cd": 0.0, "last_dec": 0.0, "horn_pitch": _rng.randf_range(0.92, 1.1),
 			"horn_style": "cont" if _rng.randf() < 0.5 else "beeps", "beep_left": 0, "beep_next": 0.0, "beep_until": 0.0,
 			"warn_uid": 0, "warn_cd": 0.0, "ped_cd": 0.0, "last_seq": -10.0,
 			"jumper": _rng.randf() < 0.15,
@@ -279,18 +302,40 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 		_mm_bhead.set_instance_color(vi, Color(0.9, 0.75, 0.15) if _rng.randf() < 0.5 else Color(0.12, 0.10, 0.09))
 	else:
 		var sp: Array = SPEED_KMH[arm]
+		var rash := _rng.randf() < float(RASH_P[arm])
 		var lane_k := 1.0
 		if arm == "north":
 			lane_k = 1.1 if li == 0 else 0.85
 		var v0c := lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6 * lane_k * lerpf(0.9, 1.1, ag)
+		if rash:
+			v0c *= 1.3
+		var cl: Array = ROAD_T_CAR[arm][ds]
+		var ltc := clampf(lt, float(cl[0]), float(cl[1]))
+		var lw := 0.8
+		var pw := 0.6
+		if arm == "south" or arm == "east":
+			lw = 1.0
+			pw = 0.9
+		elif arm == "west":
+			lw = 0.7
+			pw = 0.9
+		if rash:
+			lw = 0.5
+			pw = 0.25
+		var ccol: Color = RASH_WHITE if rash else COLORS[_rng.randi() % COLORS.size()]
 		v = {
-			"used": true, "uid": _uid, "type": "car", "shown": true, "arm": arm, "dir": ds, "s": s, "t": lt, "lane": li,
-			"lane_t": lt, "t_target": lt, "v": v0c * 0.8, "v0": v0c, "acc": 0.0, "slow": false, "len": _rng.randf_range(3.7, 4.4),
-			"wid": 1.7, "yaw": 0.0, "frozen": 0.0, "T": lerpf(1.7, 0.8, ag), "amax": lerpf(1.3, 2.6, ag), "s0": lerpf(2.6, 1.3, ag),
-			"calm": false, "horn": false, "horn_until": 0.0, "lean": 0.0,
-			"jumper": _rng.randf() < 0.06,
-			"pers": {"aggression": ag, "patience": _rng.randf(), "honk": _rng.randf(), "light_jump": 0.06, "behavior": "car"},
-			"color": COLORS[_rng.randi() % COLORS.size()],
+			"used": true, "uid": _uid, "type": "car", "shown": true, "arm": arm, "dir": ds, "s": s, "t": ltc, "lane": li,
+			"lane_t": ltc, "t_target": ltc, "v": v0c * 0.8, "v0": v0c, "acc": 0.0, "slow": false, "len": _rng.randf_range(3.7, 4.4),
+			"wid": 1.7, "yaw": 0.0, "frozen": 0.0, "amax": lerpf(1.3, 2.6, ag) * (1.3 if rash else 1.0),
+			"calm": false, "rash": rash, "react": 0.5 if rash else 1.1, "bb": 6.0, "lat_rate": 2.0 if rash else 1.3,
+			"lat_w": lw, "pref_w": pw, "pref": ltc, "bk": ltc, "lean": 0.0, "stuck": 0.0, "ghost": 0.0, "waiting": false,
+			"horn": false, "horn_until": 0.0, "horn_style": "cont" if (rash and _rng.randf() < 0.7) else "beeps",
+			"beep_left": 0, "beep_next": 0.0, "beep_until": 0.0, "warn_uid": 0, "warn_cd": 0.0, "ped_cd": 0.0, "last_seq": -10.0,
+			"tail_t": 0.0, "tail_cd": 0.0, "last_dec": 0.0, "horn_pitch": _rng.randf_range(0.85, 1.2),
+			"jumper": _rng.randf() < (0.15 if rash else 0.05),
+			"pers": {"aggression": 1.0 if rash else ag * 0.6, "patience": _rng.randf(), "honk": _rng.randf(), "light_jump": 0.05,
+				"behavior": "rash" if rash else "normal"},
+			"color": ccol,
 		}
 		_mm_body.set_instance_color(vi, v["color"])
 		_mm_cab.set_instance_color(vi, Color(0.12, 0.15, 0.2))
@@ -328,19 +373,16 @@ func _tick(dt: float) -> void:
 			v["frozen"] = float(v["frozen"]) - dt
 			v["v"] = 0.0
 		else:
-			if v["type"] == "bike":
-				if (i + _frame) % 4 == 0:
-					_decide_bike(v)
-				_horn_frame(v)
-				if float(v["v"]) < 0.4 and not bool(v["waiting"]):
-					v["stuck"] = float(v["stuck"]) + dt
-					if float(v["stuck"]) > 5.0:
-						v["stuck"] = 0.0
-						v["ghost"] = _clock + 3.0
-				else:
+			if (i + _frame) % 4 == 0:
+				_decide_bike(v)
+			_horn_frame(v)
+			if float(v["v"]) < 0.4 and not bool(v["waiting"]):
+				v["stuck"] = float(v["stuck"]) + dt
+				if float(v["stuck"]) > 5.0:
 					v["stuck"] = 0.0
-			elif (i + _frame) % 3 == 0:
-				_decide(v)
+					v["ghost"] = _clock + 3.0
+			else:
+				v["stuck"] = 0.0
 			_move(v, dt)
 		# despawn when far away from the window / road end
 		var arm: String = v["arm"]
@@ -369,7 +411,7 @@ func _update_horns() -> void:
 	var cands: Array = []
 	for i in MAX_V:
 		var v: Dictionary = _veh[i]
-		if v["used"] and v["type"] == "bike" and bool(v["horn"]):
+		if v["used"] and bool(v["horn"]):
 			var d2 := _wpos(v["arm"], float(v["s"]), float(v["t"])).distance_squared_to(pp)
 			if d2 < 140.0 * 140.0:
 				cands.append([d2, i])
@@ -397,6 +439,11 @@ func _update_horns() -> void:
 		_horn_owner[kk] = vi
 		var bv: Dictionary = _veh[vi]
 		var ap: AudioStreamPlayer3D = _horn_players[kk]
+		if _horn_kind[kk] != bv["type"]:
+			_horn_kind[kk] = bv["type"]
+			ap.stop()
+			ap.stream = _stream_bike if bv["type"] == "bike" else _stream_car
+		ap.pitch_scale = float(bv.get("horn_pitch", 1.0))
 		ap.global_position = _wpos(bv["arm"], float(bv["s"]), float(bv["t"])) + Vector3(0, 1.2, 0)
 		if not ap.playing:
 			ap.play()
@@ -579,7 +626,13 @@ func _decide_bike(v: Dictionary) -> void:
 	var blen: float = v["len"]
 	var bw: float = v["wid"]
 	var calm: bool = v["calm"]
-	var lim: Array = ROAD_T[arm][ds]
+	var is_car: bool = v["type"] == "car"
+	var rash: bool = v["rash"]
+	_cur_b = float(v["bb"])
+	_cur_react = float(v["react"])
+	_cur_margin = 2.2 if is_car else 1.2
+	_cur_lat = (0.05 if rash else 0.25) if is_car else 0.14
+	var lim: Array = (ROAD_T_CAR if is_car else ROAD_T)[arm][ds]
 	var lo_t: float = lim[0]
 	var hi_t: float = lim[1]
 	var nb := int(ceil((hi_t - lo_t) / BIN))
@@ -653,7 +706,7 @@ func _decide_bike(v: Dictionary) -> void:
 	var sg := _stop_gap(v)
 	v["waiting"] = sg < 1e8
 	if sg < 1e8:
-		var va := -0.4 * BIKE_B + sqrt(0.16 * BIKE_B * BIKE_B + 2.0 * BIKE_B * maxf(sg - 1.0, 0.0))
+		var va := -_cur_react * _cur_b + sqrt(_cur_react * _cur_react * _cur_b * _cur_b + 2.0 * _cur_b * maxf(sg - (2.0 if is_car else 1.0), 0.0))
 		for k in nb:
 			allow[k] = minf(allow[k], va)
 
@@ -661,10 +714,14 @@ func _decide_bike(v: Dictionary) -> void:
 	var v0: float = v["v0"]
 	var lat_w := 6.0 if calm else 1.2
 	var pref_w := 5.0 if calm else 0.5
+	if is_car:
+		lat_w = float(v["lat_w"])
+		pref_w = float(v["pref_w"])
+	var kspan := 10 if is_car else 6
 	var pref_t: float = v["pref"]
 	var kb := clampi(int((float(v["bk"]) - lo_t) / BIN), 0, nb - 1)
-	var k_min := maxi(0, kc - 6)
-	var k_max := mini(nb - 1, kc + 6)
+	var k_min := maxi(0, kc - kspan)
+	var k_max := mini(nb - 1, kc + kspan)
 	var best_k := kc
 	var best_sc := -1e9
 	var best_pa := allow[kc]
@@ -709,7 +766,10 @@ func _decide_bike(v: Dictionary) -> void:
 	# 2) when it is really passing: half of the bikes blow ONE CONTINUOUS horn until the pass is over,
 	#    the other half just do beep-beep while passing
 	# 3) no room after the beeps -> it follows quietly and waits; the moment it can go, step 2 starts
-	if not calm:
+	var horny := (not is_car and not calm) or (is_car and rash)
+	var dtd := _clock - float(v["last_dec"])
+	v["last_dec"] = _clock
+	if horny:
 		var passing := beside or (tgt_uid != 0 and tgt_gap < 14.0)
 		if tgt_uid != 0 and tgt_gap < 26.0 and int(v["warn_uid"]) != tgt_uid and _clock > float(v["warn_cd"]):
 			v["warn_uid"] = tgt_uid
@@ -723,6 +783,15 @@ func _decide_bike(v: Dictionary) -> void:
 		if ped_near and _clock > float(v["ped_cd"]):
 			v["ped_cd"] = _clock + 4.0
 			_queue_beeps(v, 1 + (_rng.randi() % 2))
+		if is_car:
+			# rash cars honk for nothing: every few seconds while sitting behind somebody
+			if tgt_uid != 0 and tgt_gap < 22.0:
+				v["tail_t"] = float(v["tail_t"]) + dtd
+				if float(v["tail_t"]) > 1.2 and _clock > float(v["tail_cd"]):
+					v["tail_cd"] = _clock + 3.0
+					_queue_beeps(v, 2)
+			else:
+				v["tail_t"] = 0.0
 
 
 func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, behind_blk: PackedByteArray, nb: int, lo_t: float, hi_t: float, kc: int) -> void:
@@ -756,8 +825,8 @@ func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, beh
 
 # blocks the lateral bins covered by an obstacle: beside = no drifting into it; ahead = max speed that still lets the bike stop
 func _bike_block(allow: PackedFloat32Array, nb: int, lo_t: float, hi_t: float, ot: float, ow: float, bw: float, gap: float, vo: float, same: bool, vv: float, vt: float, kc: int) -> void:
-	var e0 := ot - (ow + bw) * 0.5 - 0.14
-	var e1 := ot + (ow + bw) * 0.5 + 0.14
+	var e0 := ot - (ow + bw) * 0.5 - _cur_lat
+	var e1 := ot + (ow + bw) * 0.5 + _cur_lat
 	if e1 < lo_t or e0 > hi_t:
 		return
 	var k0 := clampi(int(floor((e0 - lo_t) / BIN)), 0, nb - 1)
@@ -768,11 +837,11 @@ func _bike_block(allow: PackedFloat32Array, nb: int, lo_t: float, hi_t: float, o
 		var g := gap
 		var c := 0.0
 		if same:
-			c = g - 1.2 + (vo * vo) / (2.0 * 6.5)
+			c = g - _cur_margin + (vo * vo) / (2.0 * 6.5)
 		else:
 			g = gap * (vv + 0.5) / (vv + vo + 0.5)     # oncoming: both close the gap (a stationary one does not)
-			c = g - 1.2
-		va = -0.4 * BIKE_B + sqrt(0.16 * BIKE_B * BIKE_B + 2.0 * BIKE_B * maxf(c, 0.0))
+			c = g - _cur_margin
+		va = -_cur_react * _cur_b + sqrt(_cur_react * _cur_react * _cur_b * _cur_b + 2.0 * _cur_b * maxf(c, 0.0))
 	for k in range(k0, k1 + 1):
 		# the bike's own bin is only blocked when the obstacle really overlaps it (squeezing past at 0.1 m is allowed)
 		if k == kc and absf(ot - vt) >= (ow + bw) * 0.5 + 0.06:
@@ -789,7 +858,7 @@ func _move(v: Dictionary, dt: float) -> void:
 	var ds: int = v["dir"]
 	var t_old: float = v["t"]
 	v["s"] = float(v["s"]) + float(ds) * vv * dt
-	var lat_rate := 2.2 if v["type"] == "bike" else 1.0
+	var lat_rate: float = float(v["lat_rate"])
 	v["t"] = move_toward(t_old, float(v["t_target"]), lat_rate * dt)
 	# passing through the chauraha: inbound vehicles continue straight onto the opposite arm
 	if ds == -1 and float(v["s"]) < -J:
@@ -814,7 +883,9 @@ func _move(v: Dictionary, dt: float) -> void:
 			v["v0"] = lerpf(float(rk[0]), float(rk[1]), _rng.randf()) / 3.6
 		else:
 			var sp: Array = SPEED_KMH[na]
-			v["v0"] = lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6
+			v["v0"] = lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6 * (1.3 if v["rash"] else 1.0)
+			v["pref"] = lanes[best]
+			v["bk"] = lanes[best]
 	# heading from the movement direction
 	var d: Vector3 = _dirs[v["arm"]]
 	var right := Vector3(-d.z, 0.0, d.x)

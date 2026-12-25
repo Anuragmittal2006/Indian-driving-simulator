@@ -19,6 +19,8 @@ var horn := false
 var people_vol := 0.8
 var engine_vol := 0.8
 var settings_open := false
+var tilt_mode := false      # steer by tilting the phone (accelerometer) instead of the arrow buttons
+var tilt_flip := false      # reverse the tilt direction (in case it feels backwards on a device)
 var speed_kmh := 0.0
 var gear_text := "N"
 var zone_text := ""
@@ -70,8 +72,9 @@ func _rects() -> Dictionary:
 	var pw := 220.0
 	var ph := 340.0
 	var r := {}
-	r["left"] = Rect2(mx, h - bs - mb, bs, bs)
-	r["right"] = Rect2(mx + bs + 36.0, h - bs - mb, bs, bs)
+	if not tilt_mode:
+		r["left"] = Rect2(mx, h - bs - mb, bs, bs)
+		r["right"] = Rect2(mx + bs + 36.0, h - bs - mb, bs, bs)
 	r["gas"] = Rect2(w - mx - pw, h - ph - mb, pw, ph)
 	r["brake"] = Rect2(w - mx - pw - 40.0 - 260.0, h - 250.0 - mb, 260.0, 250.0)
 	r["horn"] = Rect2(w - mx - pw - 40.0 - 260.0, h - 250.0 - mb - 200.0, 260.0, 170.0)
@@ -87,12 +90,15 @@ func _rects() -> Dictionary:
 		r["close"] = Rect2(pn.end.x - 200.0, pn.position.y + 20.0, 170.0, 80.0)
 		r["sl_people"] = Rect2(pn.position.x + 70.0, pn.position.y + 170.0, pn.size.x - 140.0, 90.0)
 		r["sl_engine"] = Rect2(pn.position.x + 70.0, pn.position.y + 320.0, pn.size.x - 140.0, 90.0)
+		r["ctl_arrows"] = Rect2(pn.position.x + 70.0, pn.position.y + 505.0, 250.0, 90.0)
+		r["ctl_tilt"] = Rect2(pn.position.x + 340.0, pn.position.y + 505.0, 250.0, 90.0)
+		r["ctl_flip"] = Rect2(pn.position.x + 610.0, pn.position.y + 505.0, 280.0, 90.0)
 	return r
 
 
 func _panel_rect() -> Rect2:
 	var pw := 960.0
-	var ph := 480.0
+	var ph := 660.0
 	return Rect2(size.x * 0.5 - pw * 0.5, size.y * 0.5 - ph * 0.5, pw, ph)
 
 
@@ -135,6 +141,15 @@ func _input(event: InputEvent) -> void:
 				settings_saved.emit()
 			elif b.begins_with("sl_"):
 				_slider_set(b, st.position.x)
+			elif b == "ctl_arrows":
+				tilt_mode = false
+				settings_saved.emit()
+			elif b == "ctl_tilt":
+				tilt_mode = true
+				settings_saved.emit()
+			elif b == "ctl_flip":
+				tilt_flip = not tilt_flip
+				settings_saved.emit()
 			if b == "mir":
 				mirror_pressed.emit()
 			if b == "cam":
@@ -176,7 +191,17 @@ func _slider_set(name: String, x: float) -> void:
 
 func _process(delta: float) -> void:
 	var d := _down_set()
-	steer_axis = (1.0 if d.has("right") else 0.0) - (1.0 if d.has("left") else 0.0)
+	var raw := (1.0 if d.has("right") else 0.0) - (1.0 if d.has("left") else 0.0)
+	if tilt_mode:
+		# phone held like a steering wheel in landscape: turning it clockwise = steer right
+		var acc := Input.get_accelerometer()
+		var tv := -acc.x / 4.5
+		if tilt_flip:
+			tv = -tv
+		if absf(tv) < 0.06:
+			tv = 0.0
+		raw = clampf(raw + tv, -1.0, 1.0)
+	steer_axis = raw
 	throttle = 1.0 if d.has("gas") else 0.0
 	brake = 1.0 if d.has("brake") else 0.0
 	horn = d.has("horn")
@@ -200,6 +225,10 @@ func _draw() -> void:
 		draw_style_box(_style_idle, _panel_rect())
 		var pn := _panel_rect()
 		_text(Vector2(pn.position.x + 70.0, pn.position.y + 90.0), "Settings", 500.0, 56, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		_text(Vector2(pn.position.x + 70.0, pn.position.y + 485.0), "Steering control", 600.0, 40, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		down["ctl_tilt" if tilt_mode else "ctl_arrows"] = true
+		if tilt_flip:
+			down["ctl_flip"] = true
 	for k in rects:
 		if k.begins_with("sl_"):
 			continue
@@ -216,6 +245,12 @@ func _draw() -> void:
 					draw_line(c + Vector2(cos(ga), sin(ga)) * 26.0, c + Vector2(cos(ga), sin(ga)) * 38.0, Color.WHITE, 8.0)
 			"close":
 				_text(Vector2(r.position.x, c.y + 14.0), "DONE", r.size.x, 40)
+			"ctl_arrows":
+				_text(Vector2(r.position.x, c.y + 14.0), "ARROWS", r.size.x, 40)
+			"ctl_tilt":
+				_text(Vector2(r.position.x, c.y + 14.0), "TILT", r.size.x, 40)
+			"ctl_flip":
+				_text(Vector2(r.position.x, c.y + 14.0), "FLIP TILT: " + ("ON" if tilt_flip else "OFF"), r.size.x, 34)
 			"left":
 				var s := r.size.x * 0.28
 				draw_colored_polygon(PackedVector2Array([Vector2(c.x - s, c.y), Vector2(c.x + s * 0.6, c.y - s), Vector2(c.x + s * 0.6, c.y + s)]), Color.WHITE)
@@ -245,6 +280,16 @@ func _draw() -> void:
 			draw_rect(Rect2(sr.position.x, ty - 8.0, sr.size.x, 16.0), Color(1, 1, 1, 0.25))
 			draw_rect(Rect2(sr.position.x, ty - 8.0, sr.size.x * val, 16.0), Color(1.0, 0.8, 0.3, 0.9))
 			draw_circle(Vector2(sr.position.x + sr.size.x * val, ty), 30.0, Color(1.0, 0.9, 0.5))
+	if tilt_mode:
+		# steering-wheel indicator shows how far the phone is tilted
+		var wc := Vector2(size.x * 0.085 + 250.0, size.y - 70.0 - 125.0)
+		var ang := steer_axis * 1.1
+		draw_arc(wc, 95.0, 0.0, TAU, 48, Color(1, 1, 1, 0.8), 14.0)
+		for si in 3:
+			var sa := ang + TAU * float(si) / 3.0 - PI * 0.5
+			draw_line(wc, wc + Vector2(cos(sa), sin(sa)) * 90.0, Color(1, 1, 1, 0.8), 12.0)
+		draw_circle(wc, 22.0, Color(1.0, 0.8, 0.3))
+		_text(Vector2(wc.x - 150.0, wc.y + 150.0), "TILT STEERING", 300.0, 30)
 	# speedometer
 	var cx := size.x * 0.5
 	_text(Vector2(cx - 150.0, size.y - 70.0), str(int(speed_kmh)), 300.0, 120)

@@ -124,12 +124,16 @@ func _load_settings() -> void:
 	if cfg.load("user://settings.cfg") == OK:
 		hud.people_vol = float(cfg.get_value("audio", "people", 0.8))
 		hud.engine_vol = float(cfg.get_value("audio", "engine", 0.8))
+		hud.tilt_mode = bool(cfg.get_value("control", "tilt", false))
+		hud.tilt_flip = bool(cfg.get_value("control", "flip", false))
 
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("audio", "people", hud.people_vol)
 	cfg.set_value("audio", "engine", hud.engine_vol)
+	cfg.set_value("control", "tilt", hud.tilt_mode)
+	cfg.set_value("control", "flip", hud.tilt_flip)
 	cfg.save("user://settings.cfg")
 
 

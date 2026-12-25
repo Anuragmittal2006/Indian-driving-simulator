@@ -36,7 +36,28 @@ Implement ONE type per phase (user's rule).
 ## Sound (user wants atmosphere)
 - Market crowd / vendors / distant honks ambience, car engine, horn.
 
-## Cars / 3-wheelers / trucks / buses / cycles / animals
+## Cars (told after build-13; Phase 2c)
+- Same idea as bikes but milder: only about **2 of 10 cars are "rash"** (highways etc.). Rash cars are drawn **completely white**, every other car is colourful
+  (so the user can spot rash drivers while testing).
+- **Normal cars**: in the market everybody tries to stay in line (queue); if there is still a real gap they may slip past from the side.
+  On highways they are NOT limited to one lane: a slow driver can be in the fast lane, so a faster car moves to the other lane, overtakes and comes back.
+  That is normal driving, not rash.
+- **Rash cars**: want to overtake even if both lanes have cars; the moment there is a small gap they go through between the two at full speed,
+  never wait (if one lane is blocked/stopped they swerve into the other one), and honk needlessly.
+- **Single (2-way) roads**: a car overtakes only if the oncoming car can be avoided (just like a bike would squeeze past); otherwise it follows.
+
+## Trucks (told after build-13; Phase 2d, NOT built yet)
+- The calmest vehicles. They drive in the **fast lane (divider side)** at normal speed, in line, relaxed.
+- Only ~**1 in 10 is rash, and only at night** (they are empty trucks with no load, so they speed).
+- Otherwise they never overtake, EXCEPT when the lane ahead is very slow or stopped/broken down: then they shift to the other lane, pass and come back to their lane.
+
+## Map wishes (told after build-13; Phase 3a/3b, NOT built yet)
+- Make the 2-lane road and the narrow (unmarked) road **curvy**. Connect ALL roads into loops: the highway keeps going with long curves/straights
+  and joins the narrow road; the 2-lane road winds round and joins the far end of the market road.
+- Add small connecting roads (**galis**) at **90 degrees**: in the market road, and on the 2-lane and narrow roads (not on the highway). Bikes and cars suddenly
+  merge/join the main road from them (no gentle highway-style merge). The galis and connecting roads should also connect to each other.
+
+## 3-wheelers / buses / cycles / animals
 - (not told yet - ask the user one vehicle type at a time, when its phase starts)
 
 ### Implemented (Phase 1D + 1E, `scripts/pedestrians.gd`)
