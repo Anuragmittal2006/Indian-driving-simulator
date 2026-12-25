@@ -114,6 +114,13 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Tilt steering: Settings -> Steering control: ARROWS / TILT / FLIP TILT (saved). Uses Input.get_accelerometer(): steer = -accel.x/4.5 (landscape, wheel-like), dead zone 0.06;
   FLIP TILT reverses it if a device feels backwards (not testable in the sandbox - check on the phone).
 
+## Phase 2c.1 (build-15): traffic ahead of a fast player + speed variety
+- Problem found by the user: driving 80-90 km/h the road ahead was empty and all NPCs had similar speeds.
+- Fix: the traffic window extends 9 m per m/s of player speed ahead; density is now balanced SEPARATELY behind and ahead of the player (`_manage_spawns` halves),
+  higher densities (highway 1.8/100 m/direction, south 1.6, east 1.0, market 3.0), MAX_V 140. Far vehicles (>200 m) think every 8th frame.
+- Speeds: every driver has a personal factor (`_speed_factor`, N(1,0.18) clamped 0.7-1.3); cars highway 45-100 km/h, rash (white) 105-135 (highway), 85-115 (2-lane), 55-80 (narrow);
+  overtaker bikes highway 65-125. `_pick_v0()` is the single place for desired speeds.
+
 ## Roadmap
 - NEXT (suggested order): Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
   2-lane<->market far end, 90-degree galis/side roads). This needs a rewrite of the straight "arm" coordinate system (world.gd, traffic.gd, pedestrians.gd, signals.gd)

@@ -11,7 +11,7 @@ extends Node3D
 signal crash
 
 const J := 12.0
-const MAX_V := 120
+const MAX_V := 140
 const WIN := 320.0
 const LANES := {
 	"north": {"in": [2.75, 6.25], "out": [-2.75, -6.25]},
@@ -19,11 +19,13 @@ const LANES := {
 	"south": {"in": [1.75], "out": [-1.75]},
 	"west": {"in": [1.75], "out": [-1.75]},
 }
-const SPEED_KMH := {"north": [60.0, 100.0], "east": [20.0, 40.0], "south": [40.0, 70.0], "west": [10.0, 25.0]}
-const DENSITY := {"north": 1.0, "east": 0.7, "south": 1.2, "west": 3.0}      # vehicles (cars + bikes) per 100 m per direction
+const SPEED_KMH := {"north": [45.0, 100.0], "east": [15.0, 45.0], "south": [25.0, 75.0], "west": [8.0, 28.0]}
+# rash (white) cars are much faster than everybody else
+const RASH_KMH := {"north": [105.0, 135.0], "east": [55.0, 80.0], "south": [85.0, 115.0], "west": [30.0, 40.0]}
+const DENSITY := {"north": 1.8, "east": 1.0, "south": 1.6, "west": 3.0}      # vehicles (cars + bikes) per 100 m per direction
 const BIKE_SHARE := {"north": 0.45, "east": 0.70, "south": 0.55, "west": 0.65}
 # bikes: 20% calm (keep to the road side at 30-60 km/h depending on the road), 80% overtakers
-const BIKE_OVER_KMH := {"north": [80.0, 110.0], "east": [40.0, 60.0], "south": [55.0, 85.0], "west": [30.0, 50.0]}
+const BIKE_OVER_KMH := {"north": [65.0, 125.0], "east": [35.0, 65.0], "south": [50.0, 100.0], "west": [25.0, 50.0]}
 const BIKE_CALM_KMH := {"north": [55.0, 65.0], "east": [32.0, 40.0], "south": [42.0, 50.0], "west": [28.0, 33.0]}
 # lateral range (t) a bike may use, per arm and travel direction (can use the oncoming lane / shoulder, never the highway median)
 const ROAD_T := {
@@ -195,6 +197,21 @@ func bike_count() -> int:
 	return n
 
 
+func _speed_factor() -> float:
+	return clampf(_rng.randfn(1.0, 0.18), 0.7, 1.3)      # every driver has his own pace
+
+
+func _pick_v0(arm: String, is_bike: bool, calm: bool, rash: bool) -> float:
+	if is_bike:
+		var r: Array = BIKE_CALM_KMH[arm] if calm else BIKE_OVER_KMH[arm]
+		return lerpf(float(r[0]), float(r[1]), _rng.randf()) / 3.6 * (_rng.randf_range(0.95, 1.05) if calm else _speed_factor())
+	if rash:
+		var rr: Array = RASH_KMH[arm]
+		return lerpf(float(rr[0]), float(rr[1]), _rng.randf()) / 3.6
+	var sp: Array = SPEED_KMH[arm]
+	return lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6 * _speed_factor()
+
+
 func _wpos(arm: String, s: float, t: float) -> Vector3:
 	var d: Vector3 = _dirs[arm]
 	return d * s + Vector3(-d.z, 0.0, d.x) * t
@@ -208,16 +225,22 @@ func _axis(arm: String) -> String:
 
 func _update_windows() -> void:
 	var pp: Vector3 = car.position
+	var pfwd: Vector3 = -car.transform.basis.z
+	var ahead_len: float = WIN + 9.0 * absf(car.speed)       # the faster you drive, the further ahead traffic must exist
+	var behind_len := WIN * 0.8
 	for id in _dirs:
 		var d: Vector3 = _dirs[id]
 		var proj := pp.dot(d)
 		var perp := absf(pp.dot(Vector3(-d.z, 0.0, d.x)))
-		var half2 := WIN * WIN - perp * perp
+		var vp: float = pfwd.dot(d) * car.speed
+		var ext_hi := ahead_len if vp >= 0.0 else behind_len
+		var ext_lo := behind_len if vp >= 0.0 else ahead_len
+		var ch_hi := ext_hi * ext_hi - perp * perp
+		var ch_lo := ext_lo * ext_lo - perp * perp
 		var w = null
-		if half2 > 0.0:
-			var half := sqrt(half2)
-			var lo := maxf(J, proj - half)
-			var hi := minf(float(_smax[id]), proj + half)
+		if ch_hi > 0.0 and ch_lo > 0.0:
+			var lo := maxf(J, proj - sqrt(ch_lo))
+			var hi := minf(float(_smax[id]), proj + sqrt(ch_hi))
 			if hi - lo > 30.0:
 				w = [lo, hi]
 		_win[id] = w
@@ -231,26 +254,41 @@ func _manage_spawns(dt: float) -> void:
 			continue
 		var lo: float = w[0]
 		var hi: float = w[1]
+		var d: Vector3 = _dirs[id]
+		var pj := clampf(car.position.dot(d), lo, hi)
 		var target := float(DENSITY[id]) * (hi - lo) / 100.0
 		var first: bool = not _filled[id]
 		for ds in [1, -1]:
-			var key := "%s_%d" % [id, ds]
-			var cnt := 0
-			for v in _veh:
-				if v["used"] and v["arm"] == id and v["dir"] == ds and float(v["s"]) >= lo and float(v["s"]) <= hi:
-					cnt += 1
 			if first:
+				var cnt := 0
+				for v in _veh:
+					if v["used"] and v["arm"] == id and v["dir"] == ds and float(v["s"]) >= lo and float(v["s"]) <= hi:
+						cnt += 1
 				var tries := 0
 				while float(cnt) < target and tries < 40:
 					tries += 1
 					if _spawn(id, ds, _rng.randf_range(lo, hi)):
 						cnt += 1
-			else:
+				continue
+			# keep BOTH halves of the window (behind / ahead of the player) at the wanted density,
+			# so a fast driver always finds traffic in front of him
+			for half in 2:
+				var h0 := lo if half == 0 else pj
+				var h1 := pj if half == 0 else hi
+				if h1 - h0 < 60.0:
+					continue
+				var key := "%s_%d_%d" % [id, ds, half]
 				_spawn_cd[key] = float(_spawn_cd.get(key, 0.0)) - dt
-				if float(cnt) < target - 0.4 and float(_spawn_cd[key]) <= 0.0:
-					var s := lo + _rng.randf_range(0.0, 15.0) if ds > 0 else hi - _rng.randf_range(0.0, 15.0)
-					if _spawn(id, ds, s):
-						_spawn_cd[key] = 0.6
+				var cnt_h := 0
+				for v in _veh:
+					if v["used"] and v["arm"] == id and v["dir"] == ds and float(v["s"]) >= h0 and float(v["s"]) <= h1:
+						cnt_h += 1
+				var deficit := float(DENSITY[id]) * (h1 - h0) / 100.0 - float(cnt_h)
+				if deficit > 0.4 and float(_spawn_cd[key]) <= 0.0:
+					for _k in (2 if deficit > 2.5 else 1):
+						var s := h0 + _rng.randf_range(0.0, 15.0) if half == 0 else h1 - _rng.randf_range(0.0, 15.0)
+						_spawn(id, ds, s)
+					_spawn_cd[key] = 0.2
 		_filled[id] = true
 
 
@@ -279,8 +317,7 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 	var v: Dictionary
 	if is_bike:
 		var calm := _rng.randf() < 0.2
-		var rng_kmh: Array = BIKE_CALM_KMH[arm] if calm else BIKE_OVER_KMH[arm]
-		var v0 := lerpf(float(rng_kmh[0]), float(rng_kmh[1]), _rng.randf()) / 3.6
+		var v0 := _pick_v0(arm, true, calm, false)
 		var pref := lt
 		if calm:
 			pref = float(lim[1]) - 0.8 if lt > 0.0 else float(lim[0]) + 0.8
@@ -306,9 +343,7 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 		var lane_k := 1.0
 		if arm == "north":
 			lane_k = 1.1 if li == 0 else 0.85
-		var v0c := lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6 * lane_k * lerpf(0.9, 1.1, ag)
-		if rash:
-			v0c *= 1.3
+		var v0c := _pick_v0(arm, false, false, rash) * (1.0 if rash else lane_k)
 		var cl: Array = ROAD_T_CAR[arm][ds]
 		var ltc := clampf(lt, float(cl[0]), float(cl[1]))
 		var lw := 0.8
@@ -373,7 +408,8 @@ func _tick(dt: float) -> void:
 			v["frozen"] = float(v["frozen"]) - dt
 			v["v"] = 0.0
 		else:
-			if (i + _frame) % 4 == 0:
+			var far := _wpos(v["arm"], float(v["s"]), float(v["t"])).distance_squared_to(pp) > 40000.0
+			if (i + _frame) % (8 if far else 4) == 0:
 				_decide_bike(v)
 			_horn_frame(v)
 			if float(v["v"]) < 0.4 and not bool(v["waiting"]):
@@ -879,11 +915,9 @@ func _move(v: Dictionary, dt: float) -> void:
 			var nl: Array = ROAD_T[na][1]
 			v["bk"] = clampf(float(v["t"]), float(nl[0]) + 0.3, float(nl[1]) - 0.3)
 			v["pref"] = v["bk"] if not v["calm"] else (float(nl[0]) + 0.8 if float(v["t"]) < 0.0 else float(nl[1]) - 0.8)
-			var rk: Array = BIKE_CALM_KMH[na] if v["calm"] else BIKE_OVER_KMH[na]
-			v["v0"] = lerpf(float(rk[0]), float(rk[1]), _rng.randf()) / 3.6
+			v["v0"] = _pick_v0(na, true, bool(v["calm"]), false)
 		else:
-			var sp: Array = SPEED_KMH[na]
-			v["v0"] = lerpf(float(sp[0]), float(sp[1]), _rng.randf()) / 3.6 * (1.3 if v["rash"] else 1.0)
+			v["v0"] = _pick_v0(na, false, false, bool(v["rash"]))
 			v["pref"] = lanes[best]
 			v["bk"] = lanes[best]
 	# heading from the movement direction
