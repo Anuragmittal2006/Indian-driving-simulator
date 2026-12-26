@@ -57,6 +57,7 @@ func _ready() -> void:
 	hud.spot_pressed.connect(_next_spot)
 	hud.camera_pressed.connect(cam.toggle_mode)
 	hud.settings_saved.connect(_save_settings)
+	hud.night_toggled.connect(_set_night)
 	hud.look_delta.connect(func(rel: Vector2): cam.add_look(rel.x, rel.y))
 	hud.look_released.connect(cam.release_look)
 	hud.mirror_pressed.connect(func(): mirror_on = not mirror_on)
@@ -126,6 +127,8 @@ func _load_settings() -> void:
 		hud.engine_vol = float(cfg.get_value("audio", "engine", 0.8))
 		hud.tilt_mode = bool(cfg.get_value("control", "tilt", false))
 		hud.tilt_flip = bool(cfg.get_value("control", "flip", false))
+		hud.night_mode = bool(cfg.get_value("time", "night", false))
+		_set_night(hud.night_mode)
 
 
 func _save_settings() -> void:
@@ -134,7 +137,14 @@ func _save_settings() -> void:
 	cfg.set_value("audio", "engine", hud.engine_vol)
 	cfg.set_value("control", "tilt", hud.tilt_mode)
 	cfg.set_value("control", "flip", hud.tilt_flip)
+	cfg.set_value("time", "night", hud.night_mode)
 	cfg.save("user://settings.cfg")
+
+
+func _set_night(on: bool) -> void:
+	world.set_night(on)
+	car.set_headlights(on)
+	traffic.set_night(on)
 
 
 func _on_crash() -> void:

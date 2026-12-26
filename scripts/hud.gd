@@ -6,6 +6,7 @@ signal spot_pressed
 signal camera_pressed
 signal settings_saved
 signal mirror_pressed
+signal night_toggled(on: bool)
 signal look_delta(rel: Vector2)
 signal look_released
 
@@ -20,6 +21,7 @@ var people_vol := 0.8
 var engine_vol := 0.8
 var settings_open := false
 var tilt_mode := false      # steer by tilting the phone (accelerometer) instead of the arrow buttons
+var night_mode := false
 var tilt_flip := false      # reverse the tilt direction (in case it feels backwards on a device)
 var speed_kmh := 0.0
 var gear_text := "N"
@@ -93,12 +95,14 @@ func _rects() -> Dictionary:
 		r["ctl_arrows"] = Rect2(pn.position.x + 70.0, pn.position.y + 505.0, 250.0, 90.0)
 		r["ctl_tilt"] = Rect2(pn.position.x + 340.0, pn.position.y + 505.0, 250.0, 90.0)
 		r["ctl_flip"] = Rect2(pn.position.x + 610.0, pn.position.y + 505.0, 280.0, 90.0)
+		r["tm_day"] = Rect2(pn.position.x + 70.0, pn.position.y + 665.0, 250.0, 90.0)
+		r["tm_night"] = Rect2(pn.position.x + 340.0, pn.position.y + 665.0, 250.0, 90.0)
 	return r
 
 
 func _panel_rect() -> Rect2:
 	var pw := 960.0
-	var ph := 660.0
+	var ph := 800.0
 	return Rect2(size.x * 0.5 - pw * 0.5, size.y * 0.5 - ph * 0.5, pw, ph)
 
 
@@ -149,6 +153,10 @@ func _input(event: InputEvent) -> void:
 				settings_saved.emit()
 			elif b == "ctl_flip":
 				tilt_flip = not tilt_flip
+				settings_saved.emit()
+			elif b == "tm_day" or b == "tm_night":
+				night_mode = b == "tm_night"
+				night_toggled.emit(night_mode)
 				settings_saved.emit()
 			if b == "mir":
 				mirror_pressed.emit()
@@ -226,6 +234,8 @@ func _draw() -> void:
 		var pn := _panel_rect()
 		_text(Vector2(pn.position.x + 70.0, pn.position.y + 90.0), "Settings", 500.0, 56, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
 		_text(Vector2(pn.position.x + 70.0, pn.position.y + 485.0), "Steering control", 600.0, 40, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		_text(Vector2(pn.position.x + 70.0, pn.position.y + 645.0), "Time of day (trucks drive rashly at night)", 800.0, 36, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+		down["tm_night" if night_mode else "tm_day"] = true
 		down["ctl_tilt" if tilt_mode else "ctl_arrows"] = true
 		if tilt_flip:
 			down["ctl_flip"] = true
@@ -245,6 +255,10 @@ func _draw() -> void:
 					draw_line(c + Vector2(cos(ga), sin(ga)) * 26.0, c + Vector2(cos(ga), sin(ga)) * 38.0, Color.WHITE, 8.0)
 			"close":
 				_text(Vector2(r.position.x, c.y + 14.0), "DONE", r.size.x, 40)
+			"tm_day":
+				_text(Vector2(r.position.x, c.y + 14.0), "DAY", r.size.x, 40)
+			"tm_night":
+				_text(Vector2(r.position.x, c.y + 14.0), "NIGHT", r.size.x, 40)
 			"ctl_arrows":
 				_text(Vector2(r.position.x, c.y + 14.0), "ARROWS", r.size.x, 40)
 			"ctl_tilt":

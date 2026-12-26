@@ -42,6 +42,7 @@ var body: Node3D
 var cabin_group: Node3D
 var front_pivots: Array = []
 var tail_mat: StandardMaterial3D
+var headlight: SpotLight3D
 
 
 func _ready() -> void:
@@ -72,6 +73,11 @@ func reset_motion() -> void:
 func on_hit() -> void:
 	speed *= 0.55
 	_vy -= 1.2
+
+
+func set_headlights(on: bool) -> void:
+	if headlight:
+		headlight.visible = on
 
 
 func set_driver_view(on: bool) -> void:
@@ -226,6 +232,14 @@ func _build_visuals() -> void:
 	cab_mi.mesh = cab.build()
 	cabin_group.add_child(cab_mi)
 
+	headlight = SpotLight3D.new()
+	headlight.position = Vector3(0.0, 0.9, -1.9)
+	headlight.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+	headlight.spot_range = 70.0
+	headlight.spot_angle = 35.0
+	headlight.light_energy = 3.0
+	headlight.visible = false
+	add_child(headlight)
 	var head_mat := _lit_mat(Color(1.0, 0.95, 0.80), 1.5)
 	tail_mat = _lit_mat(Color(0.9, 0.05, 0.05), 0.7)
 	for x in [-0.62, 0.62]:

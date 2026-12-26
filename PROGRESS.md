@@ -121,8 +121,18 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Speeds: every driver has a personal factor (`_speed_factor`, N(1,0.18) clamped 0.7-1.3); cars highway 45-100 km/h, rash (white) 105-135 (highway), 85-115 (2-lane), 55-80 (narrow);
   overtaker bikes highway 65-125. `_pick_v0()` is the single place for desired speeds.
 
+## Phase 2d - DONE (build-16): TRUCKS + night mode
+- Trucks (`type` "truck", 8.6 x 2.5 m, drawn as cab + cargo + chassis MultiMeshes): share of traffic north 14%, south 8%, east 5%, market 2%.
+  They use the shared planner with heavy-vehicle numbers: planned braking 4.5, reaction 1.4 s, slow acceleration, big lateral margins, lane-change costs lat_w/pref_w 1.4
+  (so they only leave their lane when the vehicle ahead is VERY slow (< ~7 m/s relative) or stopped, then return). Highway: 80% spawn in the fast (divider-side, inner) lane.
+  Desired speeds `TRUCK_KMH`: highway 55-75, south 32-52, east 18-32, market 8-16. `ROAD_T_TRUCK` = lateral range of a truck centre.
+- Night mode (Settings -> Time of day DAY/NIGHT, saved): `world.set_night()` (dark sky/fog, dim moonlight), the player car gets a SpotLight3D headlight, and `traffic.set_night()`
+  turns ~10% of trucks rash (pure white, 95-112 km/h on the highway, small lane-change costs) - the empty trucks. At day they calm down again.
+- Local tests: slower blocker -> truck follows; very slow/stopped blocker -> truck moves to the other lane.
+- NO truck horn yet. 3-wheelers (autos, e-rickshaws): user has NOT yet described their behaviour -> ask the user first (Phase 2e).
+
 ## Roadmap
-- NEXT (suggested order): Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
+- NEXT (suggested order): Phase 2e 3-WHEELERS (ask the user for the behaviour first), then Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
   2-lane<->market far end, 90-degree galis/side roads). This needs a rewrite of the straight "arm" coordinate system (world.gd, traffic.gd, pedestrians.gd, signals.gd)
   into path-based roads (polyline with s along the road, t sideways) - do it in sub-phases: 3a-1 path roads + curves + loops, 3a-2 galis and merging traffic.
   Then Phase 2d TRUCKS (spec in TRAFFIC_BEHAVIOR.md).

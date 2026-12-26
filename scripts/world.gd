@@ -40,6 +40,9 @@ var arms: Array = []
 var spots: Array = []
 var potholes: Array = []      # {x, z, r, d} in world coords (narrow road runs along +X)
 var lights = null
+var _sun: DirectionalLight3D
+var _sky_mat: ProceduralSkyMaterial
+var _env: Environment
 var stalls: Array = []        # thele positions {s, t, side} on the market road (for pedestrian AI later)
 
 
@@ -471,11 +474,13 @@ func _build_environment() -> void:
 	sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
 	sun.light_energy = 1.15
 	add_child(sun)
+	_sun = sun
 	var sky_mat := ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.28, 0.50, 0.85)
 	sky_mat.sky_horizon_color = Color(0.70, 0.80, 0.90)
 	sky_mat.ground_horizon_color = Color(0.70, 0.75, 0.80)
 	sky_mat.ground_bottom_color = Color(0.45, 0.50, 0.45)
+	_sky_mat = sky_mat
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	var env := Environment.new()
@@ -486,12 +491,24 @@ func _build_environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.72, 0.80, 0.88)
 	env.fog_density = 0.0006
+	_env = env
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 
 # ---------- test spawn points & road name ----------
+
+func set_night(on: bool) -> void:
+	_sun.light_energy = 0.3 if on else 1.15
+	_sun.light_color = Color(0.55, 0.65, 1.0) if on else Color.WHITE
+	_sky_mat.sky_top_color = Color(0.03, 0.05, 0.16) if on else Color(0.28, 0.50, 0.85)
+	_sky_mat.sky_horizon_color = Color(0.10, 0.13, 0.28) if on else Color(0.70, 0.80, 0.90)
+	_sky_mat.ground_horizon_color = Color(0.10, 0.13, 0.28) if on else Color(0.70, 0.75, 0.80)
+	_sky_mat.ground_bottom_color = Color(0.04, 0.05, 0.10) if on else Color(0.45, 0.50, 0.45)
+	_env.ambient_light_energy = 0.5 if on else 0.9
+	_env.fog_light_color = Color(0.08, 0.10, 0.20) if on else Color(0.72, 0.80, 0.88)
+
 
 func _make_spots() -> void:
 	spots = [
