@@ -131,8 +131,18 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Local tests: slower blocker -> truck follows; very slow/stopped blocker -> truck moves to the other lane.
 - NO truck horn yet. 3-wheelers (autos, e-rickshaws): user has NOT yet described their behaviour -> ask the user first (Phase 2e).
 
+## Phase 2e - DONE (build-17): 3-WHEELERS (autos), `type` "auto" in traffic.gd
+- Model: front wheel + fender, open body, coloured roof (green/black/yellow styles), rear wheels, driver and optional passenger (reuses bike rider boxes + ptorso/phead), blinking indicator.
+  Size 2.7 x 1.45 m. Share of traffic: market 12%, south 8%, east 6%, highway 3%. Desired speed AUTO_KMH (<= ~55 km/h everywhere, market 8-18), hugs the left edge (pref t = edge).
+- Bike-like nose, wide rear: the planner looks for gaps as wide as the FRONT WHEEL (`plan_w` 1.0) but blocks with the real width (1.45) once beside an obstacle
+  -> it often gets stuck half-way in a gap. Overtakes only with plenty of room (lateral move needs path speed >= max(6, 0.8 v)) so no sharp overtakes.
+- Passenger cycle (`_auto_logic`, not on the highway, only when |s|>45 m): cruise -> pull (indicator, brakes, slides to the kerb ignoring who is behind) -> wait 5-11 s (passenger
+  gets in/out) -> merge (indicator, dives sharply into a gap of only ~2 m behind a vehicle, lateral rate 1.6, strong pref to its lane) -> inline (stays in the line 8-14 s) -> cruise.
+- Voluntary slowing is now gentle for ALL vehicles (max 3.8 m/s2 when only the driver's own desired speed is lower; obstacle-forced braking stays up to 9).
+- NOT done yet: auto U-turns (needs galis/side roads, map phase 3), auto horn, e-rickshaws.
+
 ## Roadmap
-- NEXT (suggested order): Phase 2e 3-WHEELERS (ask the user for the behaviour first), then Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
+- NEXT (suggested order): small things the user wants (ask which), then Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
   2-lane<->market far end, 90-degree galis/side roads). This needs a rewrite of the straight "arm" coordinate system (world.gd, traffic.gd, pedestrians.gd, signals.gd)
   into path-based roads (polyline with s along the road, t sideways) - do it in sub-phases: 3a-1 path roads + curves + loops, 3a-2 galis and merging traffic.
   Then Phase 2d TRUCKS (spec in TRAFFIC_BEHAVIOR.md).

@@ -57,8 +57,17 @@ Implement ONE type per phase (user's rule).
 - Add small connecting roads (**galis**) at **90 degrees**: in the market road, and on the 2-lane and narrow roads (not on the highway). Bikes and cars suddenly
   merge/join the main road from them (no gentle highway-style merge). The galis and connecting roads should also connect to each other.
 
-## 3-wheelers / buses / cycles / animals
-- (not told yet - ask the user one vehicle type at a time, when its phase starts)
+## 3-wheelers = autos (told after build-16; Phase 2e)
+- Front is like a bike (single wheel in the middle) -> tries to squeeze in anywhere like a bike; the rear is like a car (wide) -> often cannot actually get through.
+- Designed to turn very sharply in a circle; because the front wheel is in the middle, the driver behind cannot predict whether it is turning.
+- NOT on highways for passengers, but on all other roads it stops at the SIDE to pick up / drop passengers. When free again it turns sharply into the (tiny) gap between
+  the player's car and the car ahead: the front wheel is already in so the car behind cannot move; as the front car pulls away it slides in completely and ends up in the
+  same line; then it tries to overtake again somehow.
+- Slow: max ~60 km/h even on the highway, always hugs the left edge. Overtakes only when there is plenty of room (it can topple over in a sharp manoeuvre).
+- Otherwise follows the rules. Bad habit: squeezing into gaps; sometimes makes a U-turn (with indicator or hand signal) - U-turns matter once galis exist (it drops a passenger in a gali and leaves from elsewhere).
+
+## Buses / cycles / animals / other small things
+- (not told yet - ask the user one thing at a time, when its phase starts)
 
 ### Implemented (Phase 1D + 1E, `scripts/pedestrians.gd`)
 - Walkers exist only on the market road, within +-230 m of the player (pool of 140 people, MultiMesh). 50% singles, 25% pairs, 25% groups of 3-4

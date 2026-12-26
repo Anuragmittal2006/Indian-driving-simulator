@@ -42,6 +42,11 @@ const COLORS := [        # colourful only - plain white is reserved for rash car
 	Color(0.95, 0.50, 0.10), Color(0.55, 0.20, 0.70), Color(0.10, 0.60, 0.65), Color(0.95, 0.40, 0.60),
 ]
 const RASH_WHITE := Color(1.0, 1.0, 1.0)
+const AUTO_SHARE := {"north": 0.03, "east": 0.06, "south": 0.08, "west": 0.12}
+const AUTO_KMH := {"north": [30.0, 55.0], "east": [15.0, 30.0], "south": [25.0, 45.0], "west": [8.0, 18.0]}      # never above ~60 km/h
+const AUTO_STYLES := [      # body, roof
+	[Color(0.10, 0.45, 0.20), Color(0.95, 0.80, 0.10)], [Color(0.08, 0.08, 0.10), Color(0.95, 0.80, 0.10)], [Color(0.95, 0.80, 0.10), Color(0.08, 0.08, 0.10)],
+]
 const TRUCK_SHARE := {"north": 0.14, "east": 0.05, "south": 0.08, "west": 0.02}      # share of all vehicles
 const TRUCK_KMH := {"north": [55.0, 75.0], "east": [18.0, 32.0], "south": [32.0, 52.0], "west": [8.0, 16.0]}
 const TRUCK_RASH_KMH := {"north": [95.0, 112.0], "east": [42.0, 58.0], "south": [68.0, 88.0], "west": [18.0, 26.0]}    # night, empty trucks
@@ -88,6 +93,13 @@ var _cur_react := 0.4
 var _cur_margin := 1.2
 var _cur_lat := 0.14
 var night := false
+var _mm_abody: MultiMesh
+var _mm_aroof: MultiMesh
+var _mm_afront: MultiMesh
+var _mm_awheel: MultiMesh
+var _mm_ptorso: MultiMesh
+var _mm_phead: MultiMesh
+var _mm_aind: MultiMesh
 var _mm_tcab: MultiMesh
 var _mm_tcargo: MultiMesh
 var _mm_tchassis: MultiMesh
@@ -124,6 +136,17 @@ func _ready() -> void:
 	_mm_bwheel = _make_mm(mat, MAX_V * 2)
 	_mm_btorso = _make_mm(mat, MAX_V)
 	_mm_bhead = _make_mm(mat, MAX_V)
+	_mm_abody = _make_mm(mat, MAX_V)
+	_mm_aroof = _make_mm(mat, MAX_V)
+	_mm_afront = _make_mm(mat, MAX_V)
+	_mm_awheel = _make_mm(mat, MAX_V * 3)
+	_mm_ptorso = _make_mm(mat, MAX_V)
+	_mm_phead = _make_mm(mat, MAX_V)
+	_mm_aind = _make_mm(mat, MAX_V)
+	for i in MAX_V * 3:
+		_mm_awheel.set_instance_color(i, Color(0.05, 0.05, 0.06))
+	for i in MAX_V:
+		_mm_aind.set_instance_color(i, Color(1.0, 0.55, 0.0))
 	_mm_tcab = _make_mm(mat, MAX_V)
 	_mm_tcargo = _make_mm(mat, MAX_V)
 	_mm_tchassis = _make_mm(mat, MAX_V)
@@ -180,6 +203,20 @@ func _hide(i: int) -> void:
 	_hide_car(i)
 	_hide_bike(i)
 	_hide_truck(i)
+	_hide_auto(i)
+
+
+func _hide_auto(i: int) -> void:
+	var z := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0, -100, 0))
+	_mm_abody.set_instance_transform(i, z)
+	_mm_aroof.set_instance_transform(i, z)
+	_mm_afront.set_instance_transform(i, z)
+	for k in 3:
+		_mm_awheel.set_instance_transform(i * 3 + k, z)
+	_mm_ptorso.set_instance_transform(i, z)
+	_mm_phead.set_instance_transform(i, z)
+	_mm_aind.set_instance_transform(i, z)
+	_hide_bike(i)      # the driver reuses the bike rider boxes
 
 
 func _hide_truck(i: int) -> void:
@@ -235,6 +272,14 @@ func set_night(on: bool) -> void:
 		_mm_tcargo.set_instance_color(i, Color.WHITE if want else TRUCK_CARGO[_rng.randi() % TRUCK_CARGO.size()])
 
 
+func auto_count() -> int:
+	var n := 0
+	for v in _veh:
+		if v["used"] and v["type"] == "auto":
+			n += 1
+	return n
+
+
 func truck_count() -> int:
 	var n := 0
 	for v in _veh:
@@ -263,6 +308,9 @@ func _pick_v0(arm: String, kind: String, calm: bool, rash: bool) -> float:
 	if kind == "bike":
 		var r: Array = BIKE_CALM_KMH[arm] if calm else BIKE_OVER_KMH[arm]
 		return lerpf(float(r[0]), float(r[1]), _rng.randf()) / 3.6 * (_rng.randf_range(0.95, 1.05) if calm else _speed_factor())
+	if kind == "auto":
+		var ar: Array = AUTO_KMH[arm]
+		return lerpf(float(ar[0]), float(ar[1]), _rng.randf()) / 3.6 * _rng.randf_range(0.9, 1.1)
 	if kind == "truck":
 		var tr: Array = TRUCK_RASH_KMH[arm] if rash else TRUCK_KMH[arm]
 		return lerpf(float(tr[0]), float(tr[1]), _rng.randf()) / 3.6 * (1.0 if rash else _rng.randf_range(0.92, 1.08))
@@ -362,6 +410,8 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 		kind = "bike"
 	elif rk < float(BIKE_SHARE[arm]) + float(TRUCK_SHARE[arm]):
 		kind = "truck"
+	elif rk < float(BIKE_SHARE[arm]) + float(TRUCK_SHARE[arm]) + float(AUTO_SHARE[arm]):
+		kind = "auto"
 	if force_type != "":
 		kind = force_type
 	var is_bike := kind == "bike"
@@ -376,7 +426,7 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 	var wp := _wpos(arm, s, lt)
 	if wp.distance_to(car.position) < 35.0:
 		return false
-	var gap_need := 7.0 if is_bike else (24.0 if kind == "truck" else 16.0)
+	var gap_need := 7.0 if is_bike else (24.0 if kind == "truck" else (10.0 if kind == "auto" else 16.0))
 	for o in _veh:
 		if o["used"] and o["arm"] == arm and o["dir"] == ds and absf(float(o["s"]) - s) < gap_need and absf(float(o["t"]) - lt) < (1.1 if is_bike else 2.6):
 			return false
@@ -406,6 +456,33 @@ func _spawn(arm: String, ds: int, s: float, lane_idx := -1, force_type := "") ->
 		_mm_bframe.set_instance_color(vi, v["color"])
 		_mm_btorso.set_instance_color(vi, COLORS[_rng.randi() % COLORS.size()].lightened(0.15))
 		_mm_bhead.set_instance_color(vi, Color(0.9, 0.75, 0.15) if _rng.randf() < 0.5 else Color(0.12, 0.10, 0.09))
+	elif kind == "auto":
+		var al: Array = ROAD_T[arm][ds]
+		var edge := float(al[1]) - 0.75 if lt > 0.0 else float(al[0]) + 0.75
+		var ltA := clampf(lt, float(al[0]) + 0.5, float(al[1]) - 0.5)
+		var av0 := _pick_v0(arm, "auto", false, false)
+		var style: Array = AUTO_STYLES[_rng.randi() % AUTO_STYLES.size()]
+		v = {
+			"used": true, "uid": _uid, "type": "auto", "shown": true, "arm": arm, "dir": ds, "s": s, "t": ltA, "lane": li,
+			"lane_t": edge, "t_target": ltA, "v": av0 * 0.8, "v0": av0, "acc": 0.0, "slow": false, "len": 2.7, "wid": 1.45, "plan_w": 1.0,
+			"yaw": 0.0, "frozen": 0.0, "amax": _rng.randf_range(1.2, 1.9),
+			"calm": false, "rash": false, "react": 0.7, "bb": 5.5, "lat_rate": 1.6,
+			"lat_w": 1.2, "pref_w": 1.6, "pref": edge, "bk": ltA, "lean": 0.0, "stuck": 0.0, "ghost": 0.0, "waiting": false,
+			"horn": false, "horn_until": 0.0, "horn_style": "beeps", "beep_left": 0, "beep_next": 0.0, "beep_until": 0.0,
+			"warn_uid": 0, "warn_cd": 0.0, "ped_cd": 0.0, "last_seq": -10.0, "tail_t": 0.0, "tail_cd": 0.0, "last_dec": 0.0, "horn_pitch": 1.3,
+			"jumper": _rng.randf() < 0.08,
+			"ast": "cruise", "pick_cd": _rng.randf_range(8.0, 45.0), "wait_t": 0.0, "merging": false, "merge_t": 0.0, "inline_t": 0.0,
+			"pax": _rng.randf() < 0.4, "ind": 0, "lane_home": float((LANES[arm]["out" if ds > 0 else "in"] as Array)[li]), "v0_saved": av0, "pull_t": edge, "edge_t": edge,
+			"pers": {"aggression": 0.4, "patience": _rng.randf(), "honk": 0.0, "light_jump": 0.08, "behavior": "auto"},
+			"color": style[0], "roof": style[1],
+		}
+		_mm_abody.set_instance_color(vi, style[0])
+		_mm_afront.set_instance_color(vi, style[0])
+		_mm_aroof.set_instance_color(vi, style[1])
+		_mm_btorso.set_instance_color(vi, Color(0.80, 0.78, 0.70))
+		_mm_bhead.set_instance_color(vi, Color(0.12, 0.10, 0.09))
+		_mm_ptorso.set_instance_color(vi, COLORS[_rng.randi() % COLORS.size()])
+		_mm_phead.set_instance_color(vi, Color(0.12, 0.10, 0.09))
 	elif kind == "truck":
 		var trash := night and _rng.randf() < 0.10          # only empty trucks at night drive rashly
 		var tl: Array = ROAD_T_TRUCK[arm][ds]
@@ -499,6 +576,8 @@ func _tick(dt: float) -> void:
 			var far := _wpos(v["arm"], float(v["s"]), float(v["t"])).distance_squared_to(pp) > 40000.0
 			if (i + _frame) % (8 if far else 4) == 0:
 				_decide_bike(v)
+			if v["type"] == "auto":
+				_auto_logic(v, dt)
 			_horn_frame(v)
 			if float(v["v"]) < 0.4 and not bool(v["waiting"]):
 				v["stuck"] = float(v["stuck"]) + dt
@@ -714,6 +793,74 @@ func _queue_beeps(v: Dictionary, n: int) -> void:
 		v["last_seq"] = _clock
 
 
+func _auto_logic(v: Dictionary, dt: float) -> void:
+	var st: String = v["ast"]
+	var arm: String = v["arm"]
+	var ds: int = v["dir"]
+	if st == "cruise":
+		v["ind"] = 0
+		if arm != "north" and absf(float(v["s"])) > 45.0 and float(v["v"]) > 2.0 and not bool(v["waiting"]):
+			v["pick_cd"] = float(v["pick_cd"]) - dt
+			if float(v["pick_cd"]) <= 0.0:
+				v["ast"] = "pull"
+				v["wait_t"] = 15.0                      # give up after 15 s
+				v["v0_saved"] = v["v0"]
+				v["v0"] = 0.0
+				var lim: Array = ROAD_T[arm][ds]
+				var edge := float(lim[1]) - 0.7 if ds < 0 else float(lim[0]) + 0.7
+				v["pref"] = edge
+				v["lane_t"] = edge
+				v["pull_t"] = edge
+				v["pref_w"] = 6.0                       # decided: go to the kerb now
+				v["lat_w"] = 0.4
+				v["ind"] = -1                           # left indicator
+	elif st == "pull":
+		v["wait_t"] = float(v["wait_t"]) - dt
+		if absf(float(v["t"]) - float(v["pull_t"])) < 0.4 and float(v["v"]) < 0.6:
+			v["ast"] = "wait"
+			v["wait_t"] = _rng.randf_range(5.0, 11.0)
+			v["pax"] = not bool(v["pax"])               # passenger gets in / out
+			v["ind"] = 0
+		elif float(v["wait_t"]) <= 0.0:
+			v["ast"] = "cruise"
+			v["v0"] = v["v0_saved"]
+			v["pref_w"] = 1.6
+			v["lat_w"] = 1.2
+			v["pick_cd"] = _rng.randf_range(20.0, 60.0)
+	elif st == "wait":
+		v["wait_t"] = float(v["wait_t"]) - dt
+		v["v0"] = 0.0
+		if float(v["wait_t"]) <= 0.0:
+			# free again: dive back into the traffic through any gap
+			v["ast"] = "merge"
+			v["merge_t"] = 0.0
+			v["merging"] = true
+			v["v0"] = v["v0_saved"]
+			v["pref"] = v["lane_home"]
+			v["lane_t"] = v["lane_home"]
+			v["pref_w"] = 6.0
+			v["lat_w"] = 0.3
+			v["ind"] = 1                                # right indicator
+	elif st == "merge":
+		v["merge_t"] = float(v["merge_t"]) + dt
+		if absf(float(v["t"]) - float(v["lane_home"])) < 0.6 and float(v["v"]) > 2.5 or float(v["merge_t"]) > 14.0:
+			v["ast"] = "inline"
+			v["merging"] = false
+			v["inline_t"] = _rng.randf_range(8.0, 14.0)    # stays in the line for a while, then drifts to the edge again
+			v["pref_w"] = 1.6
+			v["lat_w"] = 1.2
+			v["ind"] = 0
+	elif st == "inline":
+		v["inline_t"] = float(v["inline_t"]) - dt
+		if float(v["inline_t"]) <= 0.0:
+			var lim2: Array = ROAD_T[arm][ds]
+			var edge2 := float(lim2[1]) - 0.75 if ds < 0 else float(lim2[0]) + 0.75
+			v["pref"] = edge2
+			v["lane_t"] = edge2
+			v["ast"] = "cruise"
+			v["pick_cd"] = _rng.randf_range(25.0, 70.0)
+
+
 func _horn_frame(v: Dictionary) -> void:
 	if int(v["beep_left"]) > 0 and _clock >= float(v["beep_next"]):
 		v["beep_until"] = _clock + 0.2
@@ -751,12 +898,13 @@ func _decide_bike(v: Dictionary) -> void:
 	var bw: float = v["wid"]
 	var calm: bool = v["calm"]
 	var is_truck: bool = v["type"] == "truck"
-	var is_car: bool = v["type"] != "bike"
+	var is_auto: bool = v["type"] == "auto"
+	var is_car: bool = v["type"] == "car" or v["type"] == "truck"
 	var rash: bool = v["rash"]
 	_cur_b = float(v["bb"])
 	_cur_react = float(v["react"])
-	_cur_margin = 3.0 if is_truck else (2.2 if is_car else 1.2)
-	_cur_lat = 0.35 if is_truck else ((0.05 if rash else 0.25) if is_car else 0.14)
+	_cur_margin = 3.0 if is_truck else (2.2 if is_car else (1.8 if is_auto else 1.2))
+	_cur_lat = 0.35 if is_truck else ((0.05 if rash else 0.25) if is_car else (0.12 if is_auto else 0.14))
 	var tbl: Dictionary = ROAD_T_TRUCK if is_truck else (ROAD_T_CAR if is_car else ROAD_T)
 	var lim: Array = tbl[arm][ds]
 	var lo_t: float = lim[0]
@@ -832,7 +980,7 @@ func _decide_bike(v: Dictionary) -> void:
 	var sg := _stop_gap(v)
 	v["waiting"] = sg < 1e8
 	if sg < 1e8:
-		var va := -_cur_react * _cur_b + sqrt(_cur_react * _cur_react * _cur_b * _cur_b + 2.0 * _cur_b * maxf(sg - (3.0 if is_truck else (2.0 if is_car else 1.0)), 0.0))
+		var va := -_cur_react * _cur_b + sqrt(_cur_react * _cur_react * _cur_b * _cur_b + 2.0 * _cur_b * maxf(sg - (3.0 if is_truck else (2.0 if is_car else (1.5 if is_auto else 1.0))), 0.0))
 		for k in nb:
 			allow[k] = minf(allow[k], va)
 
@@ -840,7 +988,7 @@ func _decide_bike(v: Dictionary) -> void:
 	var v0: float = v["v0"]
 	var lat_w := 6.0 if calm else 1.2
 	var pref_w := 5.0 if calm else 0.5
-	if is_car:
+	if is_car or is_auto:
 		lat_w = float(v["lat_w"])
 		pref_w = float(v["pref_w"])
 	var kspan := 10 if is_car else 6
@@ -864,6 +1012,8 @@ func _decide_bike(v: Dictionary) -> void:
 				path_min = run
 				# a lateral move is only allowed when the blocked bins we cross do not force hard braking
 				var need := maxf(1.5, 0.6 * vv)
+				if is_auto and (str(v["ast"]) == "cruise" or str(v["ast"]) == "inline"):
+					need = maxf(6.0, 0.8 * vv)          # autos only overtake with plenty of room
 				if allow[kc] < 1.0:
 					need = 0.0          # about to be hit / stuck head-on: any escape is better than staying
 				if path_min < need:
@@ -881,8 +1031,10 @@ func _decide_bike(v: Dictionary) -> void:
 	v["bk"] = lo_t + (float(best_k) + 0.5) * BIN
 	v["t_target"] = v["bk"]
 	var v_target := clampf(minf(best_pa, v0), 0.0, v0)
+	# slowing down only because the driver wants a lower speed is gentle; slowing because of an obstacle stays hard
+	var maxdec := 3.8 if best_pa >= v0 - 0.01 else 9.0
 	if vv > v_target + 0.2:
-		v["acc"] = -minf(9.0, maxf(2.5, (vv - v_target) / 0.35))
+		v["acc"] = -minf(maxdec, maxf(2.0, (vv - v_target) / 0.35))
 	else:
 		v["acc"] = clampf((v_target - vv) / 0.6, 0.0, float(v["amax"]))
 	v["slow"] = false
@@ -892,7 +1044,7 @@ func _decide_bike(v: Dictionary) -> void:
 	# 2) when it is really passing: half of the bikes blow ONE CONTINUOUS horn until the pass is over,
 	#    the other half just do beep-beep while passing
 	# 3) no room after the beeps -> it follows quietly and waits; the moment it can go, step 2 starts
-	var horny := ((not is_car and not calm) or (is_car and rash)) and not is_truck
+	var horny: bool = (v["type"] == "bike" and not calm) or (v["type"] == "car" and rash)
 	var dtd := _clock - float(v["last_dec"])
 	v["last_dec"] = _clock
 	if horny:
@@ -936,6 +1088,10 @@ func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, beh
 			var vob := float(o["v"])
 			var vvb := float(v["v"])
 			var needed := 1.5 + 0.5 * vob + 1.0 * maxf(vob - vvb, 0.0)
+			if bool(v.get("merging", false)):
+				needed = 2.0 + 0.1 * vob          # an auto diving into a tiny gap
+			if str(v.get("ast", "")) == "pull":
+				needed = 0.0                       # an auto sliding to the kerb does not care who is behind
 			if behind < needed:
 				var e0 := float(o["t"]) - (float(o["wid"]) + float(v["wid"])) * 0.5 - 0.14
 				var e1 := float(o["t"]) + (float(o["wid"]) + float(v["wid"])) * 0.5 + 0.14
@@ -946,7 +1102,10 @@ func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, beh
 						behind_blk[kb2] = 1
 		return
 	var vo := float(o["v"])
-	_bike_block(allow, nb, lo_t, hi_t, float(o["t"]), float(o["wid"]), float(v["wid"]), gap, vo, same, float(v["v"]), float(v["t"]), kc)
+	var bwu := float(v["wid"])
+	if gap > 0.0 and float(v.get("plan_w", 0.0)) > 0.0:
+		bwu = float(v["plan_w"])          # the nose looks for a gap as wide as the FRONT WHEEL; the wide rear then gets stuck
+	_bike_block(allow, nb, lo_t, hi_t, float(o["t"]), float(o["wid"]), bwu, gap, vo, same, float(v["v"]), float(v["t"]), kc)
 
 
 # blocks the lateral bins covered by an obstacle: beside = no drifting into it; ahead = max speed that still lets the bike stop
@@ -1006,6 +1165,18 @@ func _move(v: Dictionary, dt: float) -> void:
 			v["bk"] = clampf(float(v["t"]), float(nl[0]) + 0.3, float(nl[1]) - 0.3)
 			v["pref"] = v["bk"] if not v["calm"] else (float(nl[0]) + 0.8 if float(v["t"]) < 0.0 else float(nl[1]) - 0.8)
 			v["v0"] = _pick_v0(na, "bike", bool(v["calm"]), false)
+		elif v["type"] == "auto":
+			var nl2: Array = ROAD_T[na][1]
+			v["ast"] = "cruise"
+			v["merging"] = false
+			v["ind"] = 0
+			v["v0"] = _pick_v0(na, "auto", false, false)
+			v["v0_saved"] = v["v0"]
+			v["lane_home"] = lanes[best]
+			var ed: float = float(nl2[0]) + 0.75
+			v["pref"] = ed
+			v["lane_t"] = ed
+			v["pick_cd"] = _rng.randf_range(15.0, 50.0)
 		else:
 			v["v0"] = _pick_v0(na, str(v["type"]), false, bool(v["rash"]))
 			v["pref"] = lanes[best]
@@ -1032,11 +1203,32 @@ func _render() -> void:
 		v["shown"] = true
 		var pos := _wpos(v["arm"], float(v["s"]), float(v["t"]))
 		var yawb := Basis(Vector3.UP, float(v["yaw"]))
-		var kind_now := 2 if v["type"] == "bike" else (3 if v["type"] == "truck" else 1)
+		var kind_now := 2 if v["type"] == "bike" else (3 if v["type"] == "truck" else (4 if v["type"] == "auto" else 1))
 		if _slot_kind[i] != kind_now:
 			_hide(i)
 			_slot_kind[i] = kind_now
-		if v["type"] == "truck":
+		if v["type"] == "auto":
+			var b4 := yawb * Basis(Vector3(0, 0, 1), float(v["lean"]) * 0.5)
+			_mm_abody.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(1.35, 0.95, 1.5)), pos + b4 * Vector3(0, 0.85, 0.3)))
+			_mm_aroof.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(1.45, 0.12, 1.95)), pos + b4 * Vector3(0, 1.8, 0.25)))
+			_mm_afront.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.55, 0.8, 0.75)), pos + b4 * Vector3(0, 0.65, -0.95)))
+			_mm_awheel.set_instance_transform(i * 3, Transform3D(b4 * Basis.from_scale(Vector3(0.14, 0.55, 0.55)), pos + b4 * Vector3(0, 0.28, -1.15)))
+			_mm_awheel.set_instance_transform(i * 3 + 1, Transform3D(b4 * Basis.from_scale(Vector3(0.14, 0.55, 0.55)), pos + b4 * Vector3(-0.66, 0.28, 0.9)))
+			_mm_awheel.set_instance_transform(i * 3 + 2, Transform3D(b4 * Basis.from_scale(Vector3(0.14, 0.55, 0.55)), pos + b4 * Vector3(0.66, 0.28, 0.9)))
+			_mm_btorso.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.40, 0.55, 0.30)), pos + b4 * Vector3(0, 1.35, -0.35)))
+			_mm_bhead.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.24, 0.24, 0.24)), pos + b4 * Vector3(0, 1.72, -0.38)))
+			if bool(v["pax"]):
+				_mm_ptorso.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.5, 0.5, 0.3)), pos + b4 * Vector3(0, 1.3, 0.65)))
+				_mm_phead.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.24, 0.24, 0.24)), pos + b4 * Vector3(0, 1.67, 0.62)))
+			else:
+				var z := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0, -100, 0))
+				_mm_ptorso.set_instance_transform(i, z)
+				_mm_phead.set_instance_transform(i, z)
+			if int(v["ind"]) != 0 and fmod(_clock, 0.7) < 0.35:
+				_mm_aind.set_instance_transform(i, Transform3D(b4 * Basis.from_scale(Vector3(0.16, 0.16, 0.16)), pos + b4 * Vector3(float(v["ind"]) * 0.78, 0.95, -0.9)))
+			else:
+				_mm_aind.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ZERO), Vector3(0, -100, 0)))
+		elif v["type"] == "truck":
 			var tl: float = v["len"]
 			var tw: float = v["wid"]
 			_mm_tcab.set_instance_transform(i, Transform3D(yawb * Basis.from_scale(Vector3(tw * 0.96, 2.3, 2.3)), pos + yawb * Vector3(0, 1.75, -tl * 0.5 + 1.15)))
