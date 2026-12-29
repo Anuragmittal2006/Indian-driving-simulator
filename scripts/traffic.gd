@@ -93,6 +93,10 @@ var _cur_react := 0.4
 var _cur_margin := 1.2
 var _cur_lat := 0.14
 var night := false
+var density_scale := 1.0
+var horn_vol := 0.8
+# horn behaviour, live-tunable from Settings -> HORN (all 0..1). master scales everything.
+var horn_cfg := {"master": 0.6, "bike_beep": 0.5, "bike_cont": 0.3, "car_beep": 0.5, "car_cont": 0.5, "needless": 0.3, "ped": 0.3}
 var _mm_abody: MultiMesh
 var _mm_aroof: MultiMesh
 var _mm_afront: MultiMesh
@@ -292,6 +296,14 @@ func active_count() -> int:
 	return MAX_V - _free.size()
 
 
+func horn_active_count() -> int:
+	var n := 0
+	for v in _veh:
+		if v["used"] and bool(v["horn"]):
+			n += 1
+	return n
+
+
 func bike_count() -> int:
 	var n := 0
 	for v in _veh:
@@ -365,7 +377,7 @@ func _manage_spawns(dt: float) -> void:
 		var hi: float = w[1]
 		var d: Vector3 = _dirs[id]
 		var pj := clampf(car.position.dot(d), lo, hi)
-		var target := float(DENSITY[id]) * (hi - lo) / 100.0
+		var target := float(DENSITY[id]) * density_scale * (hi - lo) / 100.0
 		var first: bool = not _filled[id]
 		for ds in [1, -1]:
 			if first:
@@ -392,7 +404,7 @@ func _manage_spawns(dt: float) -> void:
 				for v in _veh:
 					if v["used"] and v["arm"] == id and v["dir"] == ds and float(v["s"]) >= h0 and float(v["s"]) <= h1:
 						cnt_h += 1
-				var deficit := float(DENSITY[id]) * (h1 - h0) / 100.0 - float(cnt_h)
+				var deficit := float(DENSITY[id]) * density_scale * (h1 - h0) / 100.0 - float(cnt_h)
 				if deficit > 0.4 and float(_spawn_cd[key]) <= 0.0:
 					for _k in (2 if deficit > 2.5 else 1):
 						var s := h0 + _rng.randf_range(0.0, 15.0) if half == 0 else h1 - _rng.randf_range(0.0, 15.0)
@@ -581,9 +593,17 @@ func _tick(dt: float) -> void:
 			_horn_frame(v)
 			if float(v["v"]) < 0.4 and not bool(v["waiting"]):
 				v["stuck"] = float(v["stuck"]) + dt
-				if float(v["stuck"]) > 5.0:
-					v["stuck"] = 0.0
+				if float(v["stuck"]) > 5.0 and float(v["ghost"]) < _clock:
 					v["ghost"] = _clock + 3.0
+				if float(v["stuck"]) > 9.0:
+					# a real deadlock: far from the player the vehicle simply disappears, near him it passes through the others
+					var d_far: float = _wpos(v["arm"], float(v["s"]), float(v["t"])).distance_squared_to(pp)
+					if d_far > 6400.0:
+						v["used"] = false
+						_free.append(i)
+						continue
+					v["ghost_all"] = _clock + 4.0
+					v["stuck"] = 5.0
 			else:
 				v["stuck"] = 0.0
 			_move(v, dt)
@@ -647,6 +667,7 @@ func _update_horns() -> void:
 			ap.stop()
 			ap.stream = _stream_bike if bv["type"] == "bike" else _stream_car
 		ap.pitch_scale = float(bv.get("horn_pitch", 1.0))
+		ap.volume_db = -4.0 + (-80.0 if horn_vol < 0.005 else linear_to_db(horn_vol / 0.8))
 		ap.global_position = _wpos(bv["arm"], float(bv["s"]), float(bv["t"])) + Vector3(0, 1.2, 0)
 		if not ap.playing:
 			ap.play()
@@ -993,6 +1014,12 @@ func _decide_bike(v: Dictionary) -> void:
 		pref_w = float(v["pref_w"])
 	var kspan := 10 if is_car else 6
 	var pref_t: float = v["pref"]
+	var wrong := absf(vt - pref_t) > 1.6 and not (is_auto and (str(v["ast"]) == "pull" or str(v["ast"]) == "wait" or str(v["ast"]) == "merge"))
+	var yielding := wrong and allow[kc] < 0.45 * v0
+	if yielding:
+		pref_w *= 3.0
+		lat_w *= 0.4
+	v["yield"] = yielding
 	var kb := clampi(int((float(v["bk"]) - lo_t) / BIN), 0, nb - 1)
 	var k_min := maxi(0, kc - kspan)
 	var k_max := mini(nb - 1, kc + kspan)
@@ -1048,26 +1075,42 @@ func _decide_bike(v: Dictionary) -> void:
 	var dtd := _clock - float(v["last_dec"])
 	v["last_dec"] = _clock
 	if horny:
+		var is_b: bool = v["type"] == "bike"
+		var master: float = float(horn_cfg["master"])
+		var p_beep: float = float(horn_cfg["bike_beep" if is_b else "car_beep"])
+		var p_cont: float = float(horn_cfg["bike_cont" if is_b else "car_cont"])
 		var passing := beside or (tgt_uid != 0 and tgt_gap < 14.0)
 		if tgt_uid != 0 and tgt_gap < 26.0 and int(v["warn_uid"]) != tgt_uid and _clock > float(v["warn_cd"]):
 			v["warn_uid"] = tgt_uid
 			v["warn_cd"] = _clock + 4.0
-			_queue_beeps(v, 2 + (_rng.randi() % 2))
+			# decide once per overtake what it will sound like: nothing / beep-beep / one continuous horn
+			var roll := _rng.randf()
+			var mode := 0
+			if roll < master * p_cont:
+				mode = 2
+			elif roll < master * (p_cont + p_beep):
+				mode = 1
+			v["pass_mode"] = mode
+			if mode > 0:
+				_queue_beeps(v, 2 + (_rng.randi() % 2))
 		if passing:
-			if v["horn_style"] == "cont":
+			var pm := int(v.get("pass_mode", 0))
+			if pm == 2:
 				v["horn_until"] = _clock + 0.6
-			elif _clock - float(v["last_seq"]) > 3.0:
+			elif pm == 1 and _clock - float(v["last_seq"]) > 3.0:
 				_queue_beeps(v, 2)
 		if ped_near and _clock > float(v["ped_cd"]):
 			v["ped_cd"] = _clock + 4.0
-			_queue_beeps(v, 1 + (_rng.randi() % 2))
+			if _rng.randf() < master * float(horn_cfg["ped"]):
+				_queue_beeps(v, 1 + (_rng.randi() % 2))
 		if is_car:
-			# rash cars honk for nothing: every few seconds while sitting behind somebody
+			# rash cars honk for nothing while sitting behind somebody (frequency = "needless" slider)
 			if tgt_uid != 0 and tgt_gap < 22.0:
 				v["tail_t"] = float(v["tail_t"]) + dtd
 				if float(v["tail_t"]) > 1.2 and _clock > float(v["tail_cd"]):
 					v["tail_cd"] = _clock + 3.0
-					_queue_beeps(v, 2)
+					if _rng.randf() < master * float(horn_cfg["needless"]):
+						_queue_beeps(v, 2)
 			else:
 				v["tail_t"] = 0.0
 
@@ -1075,6 +1118,8 @@ func _decide_bike(v: Dictionary) -> void:
 func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, behind_blk: PackedByteArray, nb: int, lo_t: float, hi_t: float, kc: int) -> void:
 	var ds: int = v["dir"]
 	var same: bool = int(o["dir"]) == ds
+	if float(v.get("ghost_all", 0.0)) > _clock:
+		return          # deadlock breaker: stuck vehicles pass through each other for a moment
 	if not same and float(v["ghost"]) > _clock:
 		return          # deadlock breaker: head-on bikes slip past each other
 	var gap := (float(o["s"]) - float(v["s"])) * float(ds) - (float(o["len"]) + float(v["len"])) * 0.5
@@ -1092,6 +1137,8 @@ func _bike_obstacle(v: Dictionary, o: Dictionary, allow: PackedFloat32Array, beh
 				needed = 2.0 + 0.1 * vob          # an auto diving into a tiny gap
 			if str(v.get("ast", "")) == "pull":
 				needed = 0.0                       # an auto sliding to the kerb does not care who is behind
+			if bool(v.get("yield", false)):
+				needed *= 0.5                      # stuck in the wrong lane: slip back into the line through a smaller gap
 			if behind < needed:
 				var e0 := float(o["t"]) - (float(o["wid"]) + float(v["wid"])) * 0.5 - 0.14
 				var e1 := float(o["t"]) + (float(o["wid"]) + float(v["wid"])) * 0.5 + 0.14
@@ -1143,8 +1190,31 @@ func _move(v: Dictionary, dt: float) -> void:
 	var ds: int = v["dir"]
 	var t_old: float = v["t"]
 	v["s"] = float(v["s"]) + float(ds) * vv * dt
-	var lat_rate: float = float(v["lat_rate"])
-	v["t"] = move_toward(t_old, float(v["t_target"]), lat_rate * dt)
+	# steering: the vehicle turns its heading psi (positive = towards +t) to reach the target lateral position and only moves sideways
+	# BECAUSE it moves forward (like a real bike / car / truck), so lane changes are smooth S-curves and not sideways slides
+	var typ: String = v["type"]
+	var psi_max := 0.55
+	var psi_rate := 3.0
+	if typ == "truck":
+		psi_max = 0.18
+		psi_rate = 0.7
+	elif typ == "auto":
+		psi_max = 0.85
+		psi_rate = 3.5
+	elif typ == "car":
+		psi_max = 0.4 if bool(v["rash"]) else 0.3
+		psi_rate = 2.0 if bool(v["rash"]) else 1.4
+	var vref := maxf(vv, 1.2)
+	var err := float(v["t_target"]) - t_old
+	var vl_des := clampf(err * 1.5, -float(v["lat_rate"]), float(v["lat_rate"]))
+	var psi_des := asin(clampf(vl_des / vref, -sin(psi_max), sin(psi_max)))
+	var psi := move_toward(float(v.get("psi", 0.0)), psi_des, psi_rate * dt)
+	var t_new := t_old + vref * sin(psi) * dt
+	if (float(v["t_target"]) - t_new) * err < 0.0:
+		t_new = float(v["t_target"])
+		psi *= 0.5
+	v["psi"] = psi
+	v["t"] = t_new
 	# passing through the chauraha: inbound vehicles continue straight onto the opposite arm
 	if ds == -1 and float(v["s"]) < -J:
 		var na: String = OPP[v["arm"]]
@@ -1152,6 +1222,7 @@ func _move(v: Dictionary, dt: float) -> void:
 		v["dir"] = 1
 		v["s"] = -float(v["s"])
 		v["t"] = -float(v["t"])
+		v["psi"] = -float(v.get("psi", 0.0))
 		var lanes: Array = LANES[na]["out"]
 		var best := 0
 		for i in lanes.size():
@@ -1184,10 +1255,10 @@ func _move(v: Dictionary, dt: float) -> void:
 	# heading from the movement direction
 	var d: Vector3 = _dirs[v["arm"]]
 	var right := Vector3(-d.z, 0.0, d.x)
-	var lat := (float(v["t"]) - t_old) / maxf(dt, 0.001)
-	var f := d * float(v["dir"]) * maxf(vv, 0.5) + right * lat
-	if f.length() > 0.01:
-		v["yaw"] = atan2(-f.x, -f.z)
+	var psi2 := float(v.get("psi", 0.0))
+	var lat := vref * sin(psi2)
+	var f := d * float(v["dir"]) * cos(psi2) + right * sin(psi2)
+	v["yaw"] = atan2(-f.x, -f.z)
 	v["lean"] = lerpf(float(v["lean"]), -clampf(lat * float(ds) * 0.12, -0.3, 0.3), minf(1.0, 8.0 * dt))
 
 

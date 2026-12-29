@@ -8,6 +8,7 @@ const HudScript = preload("res://scripts/hud.gd")
 const PedsScript = preload("res://scripts/pedestrians.gd")
 const AudioScript = preload("res://scripts/audio.gd")
 const TrafficScript = preload("res://scripts/traffic.gd")
+const PanelScript = preload("res://scripts/settings_panel.gd")
 
 var world
 var car
@@ -21,6 +22,8 @@ var mirror_cam: Camera3D
 var mirror_tex: TextureRect
 var mirror_frame: ColorRect
 var mirror_on := true
+var panel
+var _night_applied := false
 var _horn_prev := false
 var _horn_timer := 0.0
 var spot_index := 0
@@ -41,6 +44,7 @@ func _ready() -> void:
 	traffic.world = world
 	traffic.car = car
 	traffic.peds = peds
+	peds.traffic = traffic
 	add_child(traffic)
 	traffic.crash.connect(_on_crash)
 	cam = CamScript.new()
@@ -56,12 +60,16 @@ func _ready() -> void:
 	hud.reset_pressed.connect(_respawn)
 	hud.spot_pressed.connect(_next_spot)
 	hud.camera_pressed.connect(cam.toggle_mode)
-	hud.settings_saved.connect(_save_settings)
-	hud.night_toggled.connect(_set_night)
 	hud.look_delta.connect(func(rel: Vector2): cam.add_look(rel.x, rel.y))
 	hud.look_released.connect(cam.release_look)
-	hud.mirror_pressed.connect(func(): mirror_on = not mirror_on)
-	_load_settings()
+	panel = PanelScript.new()
+	layer.add_child(panel)
+	panel.visible = false
+	panel.load_cfg()
+	hud.settings_pressed.connect(func(): panel.visible = not panel.visible)
+	hud.mirror_pressed.connect(func():
+		panel.values["mirror"] = not bool(panel.values["mirror"])
+		panel.save_cfg())
 	audio = AudioScript.new()
 	add_child(audio)
 	_respawn()
@@ -120,25 +128,30 @@ func _update_mirror() -> void:
 		mirror_vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func _load_settings() -> void:
-	var cfg := ConfigFile.new()
-	if cfg.load("user://settings.cfg") == OK:
-		hud.people_vol = float(cfg.get_value("audio", "people", 0.8))
-		hud.engine_vol = float(cfg.get_value("audio", "engine", 0.8))
-		hud.tilt_mode = bool(cfg.get_value("control", "tilt", false))
-		hud.tilt_flip = bool(cfg.get_value("control", "flip", false))
-		hud.night_mode = bool(cfg.get_value("time", "night", false))
-		_set_night(hud.night_mode)
-
-
-func _save_settings() -> void:
-	var cfg := ConfigFile.new()
-	cfg.set_value("audio", "people", hud.people_vol)
-	cfg.set_value("audio", "engine", hud.engine_vol)
-	cfg.set_value("control", "tilt", hud.tilt_mode)
-	cfg.set_value("control", "flip", hud.tilt_flip)
-	cfg.set_value("time", "night", hud.night_mode)
-	cfg.save("user://settings.cfg")
+func _apply_settings() -> void:
+	var v: Dictionary = panel.values
+	hud.ui_block = panel.panel_rect() if panel.visible else Rect2()
+	hud.tilt_mode = int(v["tilt"]) == 1
+	hud.tilt_flip = bool(v["tilt_flip"])
+	hud.tilt_sens = float(v["tilt_sens"])
+	hud.show_fps = bool(v["show_fps"])
+	hud.show_stats = bool(v["show_stats"])
+	mirror_on = bool(v["mirror"])
+	traffic.density_scale = float(v["traffic_amt"])
+	traffic.horn_vol = float(v["horn_vol"])
+	var hc: Dictionary = traffic.horn_cfg
+	hc["master"] = float(v["h_master"])
+	hc["bike_beep"] = float(v["h_bike_beep"])
+	hc["bike_cont"] = float(v["h_bike_cont"])
+	hc["car_beep"] = float(v["h_car_beep"])
+	hc["car_cont"] = float(v["h_car_cont"])
+	hc["needless"] = float(v["h_needless"])
+	hc["ped"] = float(v["h_ped"])
+	var night := int(v["night"]) == 1
+	if night != _night_applied:
+		_night_applied = night
+		_set_night(night)
+	panel.live_horn = traffic.horn_active_count()
 
 
 func _set_night(on: bool) -> void:
@@ -192,5 +205,7 @@ func _process(delta: float) -> void:
 	var dx := maxf(maxf(12.0 - ms, ms - 1100.0), 0.0)
 	var dz := maxf(absf(mt) - 12.0, 0.0)
 	var mk := clampf(1.0 - sqrt(dx * dx + dz * dz) / 160.0, 0.0, 1.0)
-	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk, hud.people_vol, hud.engine_vol)
+	var sv: Dictionary = panel.values
+	audio.update(absf(car.speed) * 3.6, car.throttle, hud.horn, mk, float(sv["people_vol"]), float(sv["engine_vol"]), float(sv["horn_vol"]))
+	_apply_settings()
 	_update_mirror()

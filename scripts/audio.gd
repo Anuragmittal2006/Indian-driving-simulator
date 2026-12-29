@@ -35,7 +35,8 @@ func _db(v: float) -> float:
 	return -80.0 if v < 0.005 else linear_to_db(v)
 
 
-func update(speed_kmh: float, throttle: float, horn_down: bool, market_k: float, people_vol := 0.8, engine_vol := 0.8) -> void:
+func update(speed_kmh: float, throttle: float, horn_down: bool, market_k: float, people_vol := 0.8, engine_vol := 0.8, horn_vol := 0.8) -> void:
+	_horn.volume_db = -6.0 + _db(horn_vol / 0.8)
 	var gears := [0.0, 22.0, 45.0, 75.0, 110.0, 160.0, 400.0]
 	var g := 0
 	for i in range(1, gears.size()):

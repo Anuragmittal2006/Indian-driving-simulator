@@ -141,6 +141,22 @@ so read `ci.log` from branch `ci-logs` via the contents API.
 - Voluntary slowing is now gentle for ALL vehicles (max 3.8 m/s2 when only the driver's own desired speed is lower; obstacle-forced braking stays up to 9).
 - NOT done yet: auto U-turns (needs galis/side roads, map phase 3), auto horn, e-rickshaws.
 
+## Phase 4a - DONE (build-18): refinement round after the user's play-test
+- **Pedestrians** (`pedestrians.gd`): CROSS_CHANCE 0.05; 85% of crossers are "careful": they stand at the kerb and only step out when `_cross_threat()` says the player AND all traffic on
+  the market road leave the whole crossing free (+1.2 s margin, nothing beside/in front of the kerb); while crossing they re-check every 0.15 s: less than half way -> run back,
+  more than half way -> hurry. 15% are "risky" (old near-miss behaviour, counted in "Avoided"). Waiting people nearly stop walking.
+- **Horn sliders** (Settings -> HORN, live, saved): overall amount, honking at pedestrians, bikes beep-beep / continuous, rash cars beep-beep / continuous, rash cars needless honking,
+  plus a live counter "Honking right now: N vehicles". Per overtake the vehicle rolls ONCE: continuous / beep-beep / silent (`pass_mode`). Current DEFAULTS (settings_panel.gd): master 0.6,
+  ped 0.3, bike beep 0.5 / cont 0.3, rash car beep 0.5 / cont 0.5, needless 0.3. **TODO next chat: the user will tell the numbers he likes -> put them into DEFAULTS.**
+  Measured: all sliders 100% = ~9 vehicles honking at once (the old, too noisy behaviour); defaults ~2.5; master 0 = ~0.
+- **Settings screen** is now a proper tabbed screen (`scripts/settings_panel.gd`): DISPLAY (mirror, FPS, counters), CONTROLS (ARROWS/TILT, flip, sensitivity), SOUND (people, engine, horn volume),
+  HORN, WORLD (DAY/NIGHT, traffic amount). It does not block driving; touches inside it do not steer the camera (`hud.ui_block`). The old settings code inside hud.gd is dead code (delete in cleanup).
+- **Vehicle steering realism** (`_move` in traffic.gd): vehicles have a heading offset psi (rate-limited: bike 3.0 rad/s max 0.55, car 1.4/0.3, rash car 2.0/0.4, truck 0.7/0.18, auto 3.5/0.85) and only
+  move sideways because they move forward -> smooth S-curves instead of sliding sticks; yaw = real heading.
+- **Yielding**: a vehicle stuck in the wrong lane (> 1.6 m from its preferred lateral position and blocked) triples its wish to return, halves the gap it needs and slips back into its line.
+- **Deadlock breaker**: stuck > 5 s = ignores oncoming vehicles for 3 s; stuck > 9 s = passes through others for 4 s, or vanishes if it is > 80 m from the player (fixed a growing jam at the junction exit).
+- **Highway board**: big green board "BAKRA / RIHAAN ROAD" with a white arrow pointing right, 900 m out on the left of the outbound highway carriageway (world.gd `_highway_board`).
+
 ## Roadmap
 - NEXT (suggested order): small things the user wants (ask which), then Phase 3a MAP (see TRAFFIC_BEHAVIOR.md "Map wishes": curvy 2-lane and narrow roads, loops joining highway<->narrow road and
   2-lane<->market far end, 90-degree galis/side roads). This needs a rewrite of the straight "arm" coordinate system (world.gd, traffic.gd, pedestrians.gd, signals.gd)

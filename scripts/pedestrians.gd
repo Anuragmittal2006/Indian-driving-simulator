@@ -11,13 +11,15 @@ signal avoided
 const MAX_PERSONS := 190
 const WIN := 230.0            # people exist within +-WIN metres (along the road) of the player
 const FREE_RESERVE := 12
-const CROSS_CHANCE := 0.10
+const CROSS_CHANCE := 0.05           # share of walking groups that will try to cross at all
+const RISKY_SHARE := 0.15            # of those, the ones that step out late (the old near-miss behaviour)
 const REACT_T := 0.7          # reaction time the player is "given"
 const BRAKE_DECEL := 9.0
 const SAFE_MARGIN := 2.5      # metres (~8 ft) left if the player brakes right after the reaction time
 
 var world = null
 var car = null
+var traffic = null
 var auto_spawn := true
 var hits := 0
 var avoided_count := 0
@@ -141,6 +143,8 @@ func _spawn_entity(s: float, force_cross := false, t_force := NAN, n_force := 0)
 		"members": [], "crosser": force_cross or _rng.randf() < CROSS_CHANCE, "state": "walk",
 		"armed": false, "w": 1.4, "t_dest": 0.0, "cross_dir": 0.0, "trigger_v": 0.0, "hit": false, "frozen": 0.0,
 		"react": 0, "react_delay": 0.0, "react_target": 0.0, "look": 0.0,
+		"risky": force_cross or _rng.randf() < RISKY_SHARE, "cross_cd": _rng.randf_range(1.0, 6.0), "wait_t": 0.0, "check_t": 0.0,
+		"danger_t": 0.0, "t_start": 0.0, "waiting": false, "retreat": false,
 	}
 	for k in n:
 		var pi: int = _free.pop_back()
@@ -297,8 +301,12 @@ func _update_entity(e: Dictionary, dt: float, cs: float, ct: float, vs: float, v
 			e["t"] = move_toward(float(e["t"]), float(e["react_target"]), 0.9 * dt)
 			if absf(float(e["t"]) - float(e["react_target"])) < 0.01:
 				e["react"] = 3
+		if bool(e["waiting"]):
+			spd_mul = 0.12                      # standing at the kerb, looking at the traffic
 		e["s"] = float(e["s"]) + float(e["dir"]) * float(e["speed"]) * spd_mul * dt
-		if e["crosser"]:
+		if e["crosser"] and not e["risky"]:
+			_careful_cross(e, dt)
+		elif e["crosser"]:
 			var ds: float = float(e["s"]) - cs
 			if vsa > 1.5 and ds * vs > 0.0 and absf(ds) < 140.0:
 				var dist_lat := absf(float(e["t"]) - ct)
@@ -313,13 +321,34 @@ func _update_entity(e: Dictionary, dt: float, cs: float, ct: float, vs: float, v
 						e["cross_dir"] = -side
 						e["t_dest"] = -side * _rng.randf_range(3.0, 3.4)
 						e["state"] = "cross"
+						e["t_start"] = e["t"] if false else float(e["t"])
 						e["trigger_v"] = vsa
 	else:
 		var cd: float = e["cross_dir"]
 		e["t"] = float(e["t"]) + cd * float(e["w"]) * dt
 		e["s"] = float(e["s"]) + float(e["dir"]) * 0.15 * dt
+		if not e["risky"] and _clock >= float(e["danger_t"]):
+			e["danger_t"] = _clock + 0.15
+			if not bool(e["retreat"]) and _cross_threat(e, float(e["t"]), float(e["t_dest"]), float(e["w"]), 0.4) != 0:
+				var total := absf(float(e["t_dest"]) - float(e["t_start"]))
+				var prog := absf(float(e["t"]) - float(e["t_start"])) / maxf(total, 0.1)
+				if prog < 0.5:
+					# the vehicle is coming too fast: run back to the side we came from
+					e["cross_dir"] = -float(e["cross_dir"])
+					e["t_dest"] = e["t_start"]
+					e["w"] = maxf(float(e["w"]), 2.0)
+					e["retreat"] = true
+				else:
+					e["w"] = maxf(float(e["w"]), 2.3)        # more than half way: hurry up
 		var done: bool = (cd > 0.0 and float(e["t"]) >= float(e["t_dest"])) or (cd < 0.0 and float(e["t"]) <= float(e["t_dest"]))
-		if done:
+		if done and bool(e["retreat"]):
+			e["state"] = "walk"
+			e["retreat"] = false
+			e["t"] = e["t_dest"]
+			e["cross_cd"] = _rng.randf_range(6.0, 12.0)      # try again later
+			e["waiting"] = false
+			e["wait_t"] = 0.0
+		elif done:
 			e["state"] = "walk"
 			e["crosser"] = false
 			e["t"] = e["t_dest"]
@@ -327,6 +356,85 @@ func _update_entity(e: Dictionary, dt: float, cs: float, ct: float, vs: float, v
 			if not e["hit"] and float(e["trigger_v"]) > 3.0:
 				avoided_count += 1
 				avoided.emit()
+
+
+# A careful pedestrian waits at the kerb until the road is really free for the whole crossing, then crosses at walking pace.
+func _careful_cross(e: Dictionary, dt: float) -> void:
+	e["cross_cd"] = float(e["cross_cd"]) - dt
+	if float(e["cross_cd"]) > 0.0:
+		return
+	e["waiting"] = true
+	e["wait_t"] = float(e["wait_t"]) + dt
+	e["check_t"] = float(e["check_t"]) - dt
+	if float(e["check_t"]) > 0.0:
+		return
+	e["check_t"] = 0.25
+	var side := signf(float(e["t"]))
+	if side == 0.0:
+		side = 1.0
+	var t_dest := -side * _rng.randf_range(3.0, 3.3)
+	var w := _rng.randf_range(1.25, 1.7)
+	if _cross_threat(e, float(e["t"]), t_dest, w, 1.2) == 0:
+		e["state"] = "cross"
+		e["w"] = w
+		e["cross_dir"] = -side
+		e["t_dest"] = t_dest
+		e["t_start"] = float(e["t"])
+		e["trigger_v"] = 0.0
+		e["waiting"] = false
+		e["wait_t"] = 0.0
+	elif float(e["wait_t"]) > 14.0:
+		e["crosser"] = false                 # gave up waiting
+		e["waiting"] = false
+
+
+# 1 if a vehicle (the player or any traffic on this road) would still be in the pedestrian's way while he crosses from t_from to t_to
+func _cross_threat(e: Dictionary, t_from: float, t_to: float, w: float, margin: float) -> int:
+	var s_p: float = e["s"]
+	var cdir := signf(t_to - t_from)
+	var path_lo := minf(t_from, t_to) - 0.2
+	var path_hi := maxf(t_from, t_to) + 0.2
+	var cands: Array = []
+	var pf: Vector3 = -car.transform.basis.z
+	cands.append([car.position.dot(_d), car.position.dot(_right), pf.dot(_d) * car.speed, 4.0, 1.75])
+	if traffic != null:
+		for o in traffic._veh:
+			if o["used"] and o["arm"] == "west":
+				cands.append([float(o["s"]), float(o["t"]), float(o["v"]) * float(o["dir"]), float(o["len"]), float(o["wid"])])
+	for c in cands:
+		var rel: float = s_p - float(c[0])
+		if absf(rel) > 90.0:
+			continue
+		var half: float = float(c[3]) * 0.5 + 0.5
+		var lo: float = float(c[1]) - (float(c[4]) * 0.5 + 0.35)
+		var hi: float = float(c[1]) + (float(c[4]) * 0.5 + 0.35)
+		if hi < path_lo or lo > path_hi:
+			continue
+		var enter := 0.0
+		var leave := -1.0
+		if cdir > 0.0:
+			if t_from >= hi:
+				continue
+			enter = maxf(0.0, (lo - t_from) / w)
+			leave = (hi - t_from) / w
+		else:
+			if t_from <= lo:
+				continue
+			enter = maxf(0.0, (t_from - hi) / w)
+			leave = (t_from - lo) / w
+		var vel: float = float(c[2])
+		if absf(rel) < half + 3.0 and enter < 1.0:
+			return 1                          # a vehicle right beside / in front of the kerb: do not step out
+		if absf(vel) < 0.4:
+			if absf(rel) < half + 0.5:
+				return 1                      # a stopped vehicle in the way
+			continue
+		if rel * vel > 0.0:                   # the pedestrian is in front of the vehicle
+			var tau1 := (absf(rel) - half) / absf(vel)
+			var tau2 := (absf(rel) + half) / absf(vel)
+			if tau1 - margin < leave and tau2 + margin * 0.8 + 0.2 > enter:
+				return 1
+	return 0
 
 
 func _update_persons(dt: float, cp: Vector3) -> void:

@@ -6,6 +6,7 @@ signal spot_pressed
 signal camera_pressed
 signal settings_saved
 signal mirror_pressed
+signal settings_pressed
 signal night_toggled(on: bool)
 signal look_delta(rel: Vector2)
 signal look_released
@@ -22,6 +23,10 @@ var engine_vol := 0.8
 var settings_open := false
 var tilt_mode := false      # steer by tilting the phone (accelerometer) instead of the arrow buttons
 var night_mode := false
+var ui_block := Rect2()           # screen area covered by the settings panel (no driving / look-around touches there)
+var show_fps := true
+var show_stats := true
+var tilt_sens := 1.0
 var tilt_flip := false      # reverse the tilt direction (in case it feels backwards on a device)
 var speed_kmh := 0.0
 var gear_text := "N"
@@ -135,11 +140,14 @@ func _down_set() -> Dictionary:
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
+		if st.pressed and ui_block.has_point(st.position):
+			_touch_btn[st.index] = "ui"
+			return
 		if st.pressed:
 			var b := _hit(st.position)
 			_touch_btn[st.index] = b
 			if b == "set":
-				settings_open = not settings_open
+				settings_pressed.emit()
 			elif b == "close":
 				settings_open = false
 				settings_saved.emit()
@@ -203,7 +211,7 @@ func _process(delta: float) -> void:
 	if tilt_mode:
 		# phone held like a steering wheel in landscape: turning it clockwise = steer right
 		var acc := Input.get_accelerometer()
-		var tv := -acc.x / 4.5
+		var tv := -acc.x / (4.5 / maxf(tilt_sens, 0.2))
 		if tilt_flip:
 			tv = -tv
 		if absf(tv) < 0.06:
@@ -310,8 +318,10 @@ func _draw() -> void:
 	_text(Vector2(cx - 150.0, size.y - 25.0), "km/h   " + gear_text, 300.0, 36)
 	# info
 	_text(Vector2(30.0, 54.0), zone_text, 900.0, 36, Color(1, 0.95, 0.6), HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(30.0, 100.0), "FPS " + str(Engine.get_frames_per_second()), 300.0, 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(30.0, 146.0), stats_text, 700.0, 30, Color(1.0, 0.85, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
+	if show_fps:
+		_text(Vector2(30.0, 100.0), "FPS " + str(Engine.get_frames_per_second()), 300.0, 30, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT)
+	if show_stats:
+		_text(Vector2(30.0, 146.0), stats_text, 700.0, 30, Color(1.0, 0.85, 0.85), HORIZONTAL_ALIGNMENT_LEFT)
 	if _toast_time > 0.0:
 		_text(Vector2(cx - 500.0, 290.0), _toast, 1000.0, 46, Color(0.7, 1.0, 0.7))
 	if _acc_time > 0.0:

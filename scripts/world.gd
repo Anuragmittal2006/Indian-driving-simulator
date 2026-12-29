@@ -73,6 +73,7 @@ func _ready() -> void:
 	_highway_props(props, _arm("north"))
 	_market_poles(props, _arm("west"))
 	_km_posts(props)
+	_highway_board(props)
 	var pmi := MeshInstance3D.new()
 	pmi.mesh = props.build()
 	add_child(pmi)
@@ -278,6 +279,35 @@ func _km_posts(b) -> void:
 			lb.outline_size = 14
 			lb.position = _p(d, s, t, 2.2)
 			add_child(lb)
+
+
+# ---------- the big highway board: 'Bakra / Rihaan Road' with an arrow ----------
+
+func _highway_board(b) -> void:
+	var cx := -13.0                 # left of the outbound carriageway, on the dirt verge
+	var z := -(J + 900.0)           # 900 m from the chauraha
+	var grey := Color(0.55, 0.55, 0.58)
+	b.box(Vector3(cx - 3.8, 3.6, z), Vector3(0.35, 7.2, 0.35), grey)
+	b.box(Vector3(cx + 3.8, 3.6, z), Vector3(0.35, 7.2, 0.35), grey)
+	b.box(Vector3(cx, 5.4, z), Vector3(10.0, 3.6, 0.3), Color(0.04, 0.38, 0.20))
+	var zf := z + 0.17              # just in front of the board (it faces the traffic driving outwards, towards -Z)
+	var white := Color(0.97, 0.97, 0.95)
+	var y0 := 5.4 - 1.8
+	var y1 := 5.4 + 1.8
+	b.quad(Vector3(cx - 4.8, y1 - 0.15, zf), Vector3(cx + 4.8, y1 - 0.15, zf), Vector3(cx + 4.8, y1 - 0.30, zf), Vector3(cx - 4.8, y1 - 0.30, zf), Vector3.BACK, white)
+	b.quad(Vector3(cx - 4.8, y0 + 0.30, zf), Vector3(cx + 4.8, y0 + 0.30, zf), Vector3(cx + 4.8, y0 + 0.15, zf), Vector3(cx - 4.8, y0 + 0.15, zf), Vector3.BACK, white)
+	# arrow pointing right: shaft + head
+	var ay := 5.4
+	b.quad(Vector3(cx + 2.0, ay + 0.25, zf), Vector3(cx + 3.6, ay + 0.25, zf), Vector3(cx + 3.6, ay - 0.25, zf), Vector3(cx + 2.0, ay - 0.25, zf), Vector3.BACK, white)
+	b.quad(Vector3(cx + 3.5, ay + 0.95, zf), Vector3(cx + 4.55, ay, zf), Vector3(cx + 3.5, ay - 0.95, zf), Vector3(cx + 3.5, ay - 0.95, zf), Vector3.BACK, white)
+	var lb := Label3D.new()
+	lb.text = "BAKRA / RIHAAN\nROAD"
+	lb.font_size = 64
+	lb.pixel_size = 0.0125
+	lb.outline_size = 6
+	lb.modulate = Color(1, 1, 1)
+	lb.position = Vector3(cx - 1.4, 5.4, zf + 0.02)
+	add_child(lb)
 
 
 # ---------- market buildings ----------
